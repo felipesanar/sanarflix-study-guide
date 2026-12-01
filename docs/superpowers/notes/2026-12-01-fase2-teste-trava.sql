@@ -7,7 +7,7 @@
 --
 -- Reexecutar nas Fases 5 e 7 (qualquer mudança em delete-user, FKs ou RPCs de usuário).
 --
--- RESULTADO (produção, 01/12/2026, após a migration 20261201160000):
+-- RESULTADO (produção, 01/12/2026, após a migration 20261201162701):
 --   A auth com fato = bloqueado; B public com fato = bloqueado; D cadastro vazio = apagado;
 --   F bypass com flag = apagado; G1 não-admin = negado (42501); G3 admin inativa só o alvo (ele mesmo,
 --   outro admin e uuid inexistente vão para "ignorados"; login bloqueado em 2999; 1 linha de auditoria);
