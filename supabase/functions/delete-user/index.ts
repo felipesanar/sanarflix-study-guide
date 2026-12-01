@@ -67,7 +67,27 @@ async function auditDelete(
 async function deleteSingleUser(
   supabaseAdmin: ReturnType<typeof createClient>,
   userId: string,
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; code?: 'possui_historico' }> {
+  // Trava de segurança ("inativar, não excluir"): quem tem histórico de simulados/respostas NÃO
+  // pode ser excluído. Esta função apaga os fatos (answer_progress, simulados_finalizados,
+  // resultados_alunos_tri...) ANTES de remover o usuário; sem esta checagem a trava BEFORE DELETE
+  // do banco nunca veria o histórico e o desarmaria por baixo. Falha fechada: se não for possível
+  // verificar, nada é excluído.
+  const { data: possuiHistorico, error: historicoError } = await supabaseAdmin
+    .rpc('usuario_possui_historico', { p_user_id: userId });
+  if (historicoError) {
+    console.error(`[delete-user] historico check failed for ${userId}: ${historicoError.message}`);
+    return { success: false, error: 'Não foi possível verificar o histórico do usuário; nada foi excluído' };
+  }
+  if (possuiHistorico) {
+    console.warn(`[delete-user] exclusão recusada (possui histórico): ${userId}`);
+    return {
+      success: false,
+      code: 'possui_historico',
+      error: 'Possui histórico de simulados/respostas e não pode ser excluído (apagaria notas e respostas). Inative o usuário.',
+    };
+  }
+
   // First, resolve metabase mapping (consumo_metabase.id = supabase_to_metabase.user_id_metabase)
   // Must delete consumo_metabase before supabase_to_metabase due to FK
   const { data: stmRow } = await supabaseAdmin
@@ -349,8 +369,8 @@ Deno.serve(async (req) => {
     const result = await deleteSingleUser(supabaseAdmin, user_id);
 
     if (!result.success) {
-      return new Response(JSON.stringify({ error: result.error }), {
-        status: 500,
+      return new Response(JSON.stringify({ success: false, error: result.error, code: result.code }), {
+        status: result.code === 'possui_historico' ? 409 : 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
