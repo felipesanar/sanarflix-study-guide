@@ -21,6 +21,7 @@ import {
   RodapeTabela,
   TabelaGestor,
   TagGrupo,
+  TagInativo,
   TagTendencia,
   type OrdemTabela,
 } from '@/features/gestor/components/tabela';
@@ -533,12 +534,13 @@ export function TabelaAlunos({ recorte, colunasSimulados, distribuicaoGrupos }: 
                         {/* Tag do grupo em segunda linha, como a referência —
                             inline ao lado do nome ela competia com o nome pela
                             largura da coluna mais estreita da tabela. */}
-                        <div style={{ marginTop: 4 }}>
+                        <div style={{ marginTop: 4, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                           {linha.grupo === null ? (
                             <span style={{ fontSize: 10, color: 'var(--gp-text-3)' }}>{TRACO}</span>
                           ) : (
                             <TagGrupo grupo={linha.grupo} />
                           )}
+                          {linha.inativo ? <TagInativo /> : null}
                         </div>
                       </Celula>
 
