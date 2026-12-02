@@ -96,6 +96,8 @@ interface UserRow {
   acesso_expira_em: string | null;
   /** true quando o job já bloqueou o acesso por expiração. */
   acesso_expirado: boolean;
+  /** Fase 7 (inativar, não excluir): usuário inativado mantém o histórico. */
+  inativo: boolean;
 }
 
 type AppRole = 'admin' | 'professor' | 'gestor' | 'gestor_grupo' | 'atendimento';
@@ -122,7 +124,7 @@ const EDITABLE_ROLES: { value: AppRole; label: string }[] = [
 ];
 const PRIVILEGED_ROLES = EDITABLE_ROLES.map(r => r.value);
 
-const USERS_SELECT = 'id, nome, email, id_ies, matricula_ra, semestre, ies:ies!fk_ies(nome)' as const;
+const USERS_SELECT = 'id, nome, email, id_ies, matricula_ra, semestre, status, ies:ies!fk_ies(nome)' as const;
 type RoleFilter = { mode: 'aluno' } | { mode: 'role'; role: AppRole };
 /** Embed usado só para filtrar por papel (relacionamento computado public.user_roles(users)). */
 const roleEmbed = (f: RoleFilter | null) =>
@@ -364,6 +366,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
         roles: rolesMap.get(u.id) || [],
         acesso_expira_em: expMap.get(u.id)?.expira_em ?? null,
         acesso_expirado: !!expMap.get(u.id)?.expirado_em,
+        inativo: u.status === 'inativo',
       }));
 
       // Repete a checagem: a query de roles acima é assíncrona, então uma
@@ -446,6 +449,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
           // O export não usa a validade; a lista (fetchUsers) é quem a carrega.
           acesso_expira_em: null,
           acesso_expirado: false,
+          inativo: u.status === 'inativo',
         }));
         setExportProgress(rows.length);
 
@@ -937,6 +941,16 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{user.nome}</span>
+                        {user.inativo && (
+                          <Badge
+                            variant="outline"
+                            data-testid="tag-inativo"
+                            aria-label="Aluno inativo: mantém o histórico, sem acesso"
+                            className="h-4 rounded px-1.5 py-0 text-[9px] font-medium leading-none text-muted-foreground"
+                          >
+                            Inativo
+                          </Badge>
+                        )}
                         {user.acesso_expira_em && (
                           user.acesso_expirado ? (
                             <Badge className="h-4 rounded px-1.5 py-0 text-[9px] font-medium leading-none border-transparent bg-primary-dark text-primary-foreground hover:bg-primary-dark">Acesso expirado</Badge>

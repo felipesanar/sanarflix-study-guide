@@ -3981,10 +3981,13 @@ export type Database = {
           email: string
           id: string
           id_ies: string | null
+          inativado_em: string | null
+          inativado_motivo: string | null
           matricula_ra: string | null
           nome: string
           semestre: number | null
           semestre_updated_at: string | null
+          status: string
           telefone: string | null
           telefone_updated_at: string | null
           user_roles: {
@@ -3999,10 +4002,13 @@ export type Database = {
           email: string
           id: string
           id_ies?: string | null
+          inativado_em?: string | null
+          inativado_motivo?: string | null
           matricula_ra?: string | null
           nome: string
           semestre?: number | null
           semestre_updated_at?: string | null
+          status?: string
           telefone?: string | null
           telefone_updated_at?: string | null
         }
@@ -4010,10 +4016,13 @@ export type Database = {
           email?: string
           id?: string
           id_ies?: string | null
+          inativado_em?: string | null
+          inativado_motivo?: string | null
           matricula_ra?: string | null
           nome?: string
           semestre?: number | null
           semestre_updated_at?: string | null
+          status?: string
           telefone?: string | null
           telefone_updated_at?: string | null
         }
