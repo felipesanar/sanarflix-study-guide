@@ -99,3 +99,18 @@ export function TagTendencia({ tendencia }: { tendencia: Tendencia }) {
     </Tag>
   );
 }
+
+/**
+ * Selo "Inativo": aluno que saiu da base ativa (formou, deixou a IES, perdeu o
+ * acesso) mas continua no histórico de simulados. Usa a anatomia `qualificador`
+ * (a mesma de "cobertura parcial"): é um qualificador do dado, não um estado
+ * de desempenho, então não compete com as cores de grupo e situação.
+ */
+export function TagInativo({ className }: { className?: string }) {
+  const titulo = 'Aluno inativo: não faz mais parte da base ativa, mas o histórico de simulados é mantido.';
+  return (
+    <Tag variant="qualificador" title={titulo} aria-label={titulo} className={className} data-testid="tag-inativo">
+      Inativo
+    </Tag>
+  );
+}

@@ -13,6 +13,7 @@ import {
   Paginacao,
   RodapeTabela,
   TabelaGestor,
+  TagInativo,
   TagSituacao,
   type OrdemTabela,
 } from '@/features/gestor/components/tabela';
@@ -653,6 +654,7 @@ export function TabelaAlunosSimulado<T extends AlunoNoSimulado = AlunoNoSimulado
                             {a.nome}
                           </span>
                         )}
+                        {a.inativo ? <TagInativo className="mt-1" /> : null}
                       </span>
                     </Celula>
                     {colunas ? (

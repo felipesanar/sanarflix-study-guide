@@ -195,7 +195,7 @@ export interface VisaoGeral {
    *  (denominador zero) — nunca `0`. `quantidade` continua `0` legitimamente,
    *  porque contagem de grupo vazio é zero de verdade. */
   distribuicaoAlunos: { grupo: GrupoEvolucao; quantidade: number; percentual: number | null }[];
-  dispersao: { alunoId: string; semestre: number; nota: number }[];
+  dispersao: { alunoId: string; semestre: number; nota: number; inativo?: boolean }[];
   insights: { escopo: 'area' | 'aluno'; texto: string }[];
 }
 
@@ -312,6 +312,13 @@ export interface LinhaAluno {
    */
   proficiencias: ProficienciaSimulado[];
   tendencia: Tendencia;
+  /**
+   * Aluno inativado (formou, saiu da IES, perdeu o acesso): `users.status` hoje
+   * diferente de `'ativo'`. Continua no histórico de simulados com o selo
+   * "Inativo" (decisão de 27/11, iniciativa "inativar, não excluir"). Opcional
+   * porque RPCs antigas não emitem: ausente = ativo.
+   */
+  inativo?: boolean;
 }
 
 export interface AlunoNoSimulado {
@@ -320,6 +327,8 @@ export interface AlunoNoSimulado {
   /** Nullable pelo mesmo motivo de `LinhaAluno.semestre` acima (achado 20, card 118). */
   semestre: number | null;
   participou: boolean;
+  /** Ver `LinhaAluno.inativo`. */
+  inativo?: boolean;
   acertos: number | null;
   proficiencia: number | null;
   /**
@@ -376,6 +385,13 @@ export interface AlunoSimuladoEntry extends AlunoNoSimulado {
   simuladoId: string;
   simuladoNome: string;
   simuladoData: string;
+  /**
+   * Semestre do aluno NA DATA deste simulado (contexto congelado do fato,
+   * Fase 5 da iniciativa "inativar, não excluir"); `semestre` é o de hoje.
+   * `null` quando o aluno não tem fato neste simulado na IES. Opcional porque
+   * versões antigas da RPC não emitem.
+   */
+  semestreNaData?: number | null;
 }
 
 /**
@@ -499,7 +515,7 @@ export interface AcertoPorAreaESemestre {
 export interface Detalhamento {
   metricas: MetricasSimulado[];
   acertoPorAreaESemestre: AcertoPorAreaESemestre;
-  dispersao: { alunoId: string; semestre: number; nota: number }[];
+  dispersao: { alunoId: string; semestre: number; nota: number; inativo?: boolean }[];
   questoes?: Paginado<Questao>;
   comparativoTemas?: {
     tema: string;

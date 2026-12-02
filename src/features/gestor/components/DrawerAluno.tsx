@@ -11,7 +11,7 @@ import { EstadoVazio } from '@/features/gestor/components/EstadoVazio';
 import { GestorSkeleton } from '@/features/gestor/components/GestorSkeleton';
 import { Icon } from '@/features/gestor/components/Icon';
 import { Tag } from '@/features/gestor/components/Tag';
-import { FONTE_MONO, TagSituacao } from '@/features/gestor/components/tabela';
+import { FONTE_MONO, TagInativo, TagSituacao } from '@/features/gestor/components/tabela';
 import { useAluno, useAlunoContato, useAlunoDesempenhoPorArea, useEhProvaOficial } from '@/features/gestor/api/queries';
 import {
   baixarCsvSecoes,
@@ -1505,7 +1505,11 @@ export function DrawerAluno({ alunoId, nome, simulados, onFechar, onExportar }: 
               {iniciais(nomeExibido)}
             </span>
             <div className="min-w-0 flex-1 text-left">
-              <SheetTitle style={{ fontSize: 15, fontWeight: 700 }}>{nomeExibido}</SheetTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <SheetTitle style={{ fontSize: 15, fontWeight: 700 }}>{nomeExibido}</SheetTitle>
+                {/* `inativo` é o mesmo em todas as entradas (status de hoje do aluno). */}
+                {entradas.some((e) => e.inativo) ? <TagInativo /> : null}
+              </div>
               <SheetDescription style={{ fontSize: 11, color: 'var(--gp-text-3)' }}>
                 {consulta.isLoading ? 'Carregando dados do aluno' : contexto}
               </SheetDescription>
