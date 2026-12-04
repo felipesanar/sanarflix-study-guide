@@ -16,16 +16,13 @@ import { AdminSectionHeader, MonoValue, StatCard } from '@/experiences/admin/ui'
 import { useAuth } from '@/contexts/AuthContext';
 import { can } from '@/experiences/access';
 import { iesService, type Ies } from '@/services/iesService';
-import { UsersListTable } from '@/components/admin/UsersListTable';
+import { UsersListTable, type UsersFilteredStats } from '@/components/admin/UsersListTable';
 import { CreateUserDialog } from '@/components/admin/usuarios/CreateUserDialog';
 import { BulkCreateUsersDialog } from '@/components/admin/usuarios/BulkCreateUsersDialog';
 import BulkEmailUpdateTab from '@/components/admin/BulkEmailUpdateTab';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
-interface Stats {
-  totalUsers: number | null;
-  totalAdmins: number | null;
-}
+type Stats = { [K in keyof UsersFilteredStats]: number | null };
 
 const UsuariosPage: React.FC = () => {
   const { access } = useAuth();
@@ -34,7 +31,7 @@ const UsuariosPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [iesList, setIesList] = useState<Ies[]>([]);
-  const [stats, setStats] = useState<Stats>({ totalUsers: null, totalAdmins: null });
+  const [stats, setStats] = useState<Stats>({ totalUsers: null, totalAdmins: null, ativos: null, inativos: null });
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -91,8 +88,15 @@ const UsuariosPage: React.FC = () => {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <StatCard label="Total de usuários" value={stats.totalUsers ?? '—'} />
+      {/* Ativos e inativos no recorte dos filtros (sem o filtro de status). Inativos
+          incluem anonimizados: mantêm o histórico, sem acesso. */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Usuários ativos" value={stats.ativos ?? '—'} />
+        <StatCard
+          label="Inativos"
+          value={stats.inativos ?? '—'}
+          hint="Sem acesso; notas e histórico preservados"
+        />
         <StatCard label="Administradores" value={stats.totalAdmins ?? '—'} accent="violet" />
       </div>
 
@@ -121,7 +125,7 @@ const UsuariosPage: React.FC = () => {
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Troca de e-mail em massa e exclusão não estão disponíveis no Atendimento — requerem <MonoValue>users.manage</MonoValue>.
+            Troca de e-mail em massa, inativação e anonimização não estão disponíveis no Atendimento — requerem <MonoValue>users.manage</MonoValue>.
           </p>
         )}
       </div>

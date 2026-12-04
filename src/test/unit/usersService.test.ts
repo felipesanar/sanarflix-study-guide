@@ -70,6 +70,62 @@ describe('services/usersService', () => {
     });
   });
 
+  // Fase 7 ("inativar, não excluir"): a tela não exclui mais ninguém.
+  describe('inativar', () => {
+    it('vai pela edge delete-user (que só inativa) com ids e motivo', async () => {
+      (supabase.functions.invoke as any).mockResolvedValue({
+        data: { success: true, results: { inativados: ['u1'], deleted: ['u1'], failed: [] } },
+        error: null,
+      });
+
+      const res = await usersService.inativar(['u1'], 'formado');
+
+      expect(supabase.functions.invoke).toHaveBeenCalledWith('delete-user', {
+        body: { user_ids: ['u1'], motivo: 'formado' },
+      });
+      expect(res.results?.inativados).toEqual(['u1']);
+    });
+
+    it('erro da edge vira mensagem de inativação, não de exclusão', async () => {
+      (supabase.functions.invoke as any).mockResolvedValue({ data: null, error: { message: 'x' } });
+      const res = await usersService.inativar(['u1']);
+      expect(res).toEqual({ success: false, error: 'Falha ao inativar usuários' });
+    });
+  });
+
+  describe('reativar', () => {
+    it('chama a RPC admin_reativar_usuarios e devolve reativados/ignorados', async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: { reativados: ['u1'], ignorados: [{ id: 'u2', motivo: 'já está ativo' }] },
+        error: null,
+      });
+      (supabase as any).rpc = rpc;
+
+      const res = await usersService.reativar(['u1', 'u2']);
+
+      expect(rpc).toHaveBeenCalledWith('admin_reativar_usuarios', { p_user_ids: ['u1', 'u2'] });
+      expect(res).toEqual({ success: true, reativados: ['u1'], ignorados: [{ id: 'u2', motivo: 'já está ativo' }] });
+    });
+  });
+
+  describe('anonimizar', () => {
+    it('chama a RPC admin_anonimizar_usuario e devolve o nome anônimo', async () => {
+      const rpc = vi.fn().mockResolvedValue({ data: { anonimizado: true, nome: 'Aluno anonimizado #ABCD' }, error: null });
+      (supabase as any).rpc = rpc;
+
+      const res = await usersService.anonimizar('u1');
+
+      expect(rpc).toHaveBeenCalledWith('admin_anonimizar_usuario', { p_user_id: 'u1', p_motivo: null });
+      expect(res).toEqual({ success: true, nome: 'Aluno anonimizado #ABCD' });
+    });
+
+    it('já anonimizado não conta como sucesso', async () => {
+      (supabase as any).rpc = vi.fn().mockResolvedValue({ data: { anonimizado: false, motivo: 'já está anonimizado' }, error: null });
+      const res = await usersService.anonimizar('u1');
+      expect(res).toEqual({ success: false, error: 'já está anonimizado' });
+    });
+  });
+
   describe('requestPasswordReset', () => {
     it('é silent-success mesmo quando data.success=false (anti-enumeração)', async () => {
       (supabase.functions.invoke as any).mockResolvedValue({

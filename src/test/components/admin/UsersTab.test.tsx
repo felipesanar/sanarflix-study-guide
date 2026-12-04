@@ -28,8 +28,9 @@ vi.mock('@/services/admin/logAction', () => ({
 const IES_LIST = [{ id: 'ies-1', nome: 'IES Exemplo' }];
 
 const SAMPLE_USERS = [
-  { id: 'u-1', nome: 'Ana Aluna', email: 'ana@exemplo.com', id_ies: 'ies-1', semestre: 3, ies: { nome: 'IES Exemplo' } },
-  { id: 'u-2', nome: 'Gustavo Gestor', email: 'gustavo@exemplo.com', id_ies: 'ies-1', semestre: null, ies: { nome: 'IES Exemplo' } },
+  { id: 'u-1', nome: 'Ana Aluna', email: 'ana@exemplo.com', id_ies: 'ies-1', semestre: 3, status: 'ativo', ies: { nome: 'IES Exemplo' } },
+  { id: 'u-2', nome: 'Gustavo Gestor', email: 'gustavo@exemplo.com', id_ies: 'ies-1', semestre: null, status: 'ativo', ies: { nome: 'IES Exemplo' } },
+  { id: 'u-3', nome: 'Iris Inativa', email: 'iris@exemplo.com', id_ies: 'ies-1', semestre: 12, status: 'inativo', ies: { nome: 'IES Exemplo' } },
 ];
 
 const SAMPLE_ROLES = [{ user_id: 'u-2', role: 'gestor' }];
@@ -42,7 +43,7 @@ const SUPPORT_ACCESS: Access = { roles: ['atendimento'], experiences: ['atendime
  * método foi chamado por último — espelha o builder real do supabase-js. */
 function makeQueryBuilder(result: unknown) {
   const builder: Record<string, unknown> = {};
-  for (const method of ['select', 'eq', 'or', 'order', 'range', 'in', 'delete', 'insert', 'update']) {
+  for (const method of ['select', 'eq', 'neq', 'or', 'order', 'range', 'in', 'delete', 'insert', 'update']) {
     builder[method] = vi.fn(() => builder);
   }
   builder.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
@@ -94,18 +95,32 @@ describe('UsersListTable', () => {
     await userEvent.click(supportButtons[0]);
   });
 
-  it('exige a palavra EXCLUIR para habilitar a exclusão de um usuário', async () => {
+  // Fase 7 ("inativar, não excluir"): a tela não exclui mais ninguém.
+  it('exige a palavra INATIVAR para inativar um usuário ativo, e não oferece exclusão', async () => {
     render(<UsersListTable iesList={IES_LIST} canManage canEdit canSupport={false} onOpenBulkEmail={vi.fn()} />);
 
     await screen.findByText('Ana Aluna');
     await userEvent.click(screen.getAllByRole('button', { name: 'Mais ações' })[0]);
-    await userEvent.click(screen.getByText('Remover Usuário'));
+    expect(screen.queryByText(/Remover Usuário|Excluir/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Reativar usuário')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText('Inativar usuário'));
 
-    const confirmButton = await screen.findByRole('button', { name: 'Excluir' });
+    const confirmButton = await screen.findByRole('button', { name: 'Inativar' });
     expect(confirmButton).toBeDisabled();
 
-    await userEvent.type(screen.getByPlaceholderText('EXCLUIR'), 'EXCLUIR');
+    await userEvent.type(screen.getByPlaceholderText('INATIVAR'), 'INATIVAR');
     await waitFor(() => expect(confirmButton).toBeEnabled());
+  });
+
+  it('usuário inativo tem selo e a opção Reativar (sem Inativar de novo)', async () => {
+    render(<UsersListTable iesList={IES_LIST} canManage canEdit canSupport={false} onOpenBulkEmail={vi.fn()} />);
+
+    await screen.findByText('Iris Inativa');
+    expect(screen.getAllByTestId('tag-inativo')).toHaveLength(1);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Mais ações' })[2]);
+    expect(screen.getByText('Reativar usuário')).toBeInTheDocument();
+    expect(screen.getByText('Anonimizar (irreversível)')).toBeInTheDocument();
+    expect(screen.queryByText('Inativar usuário')).not.toBeInTheDocument();
   });
 
   it('mostra "Acessar como Gestor" para usuário com role gestor quando pode impersonar', async () => {
