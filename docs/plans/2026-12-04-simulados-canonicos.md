@@ -1,4 +1,4 @@
-# Simulados canônicos + Angoff — plano
+﻿# Simulados canônicos + Angoff — plano
 
 ## Contexto
 
@@ -30,7 +30,7 @@ O objetivo é que as questões e o limítrofe de Angoff morem num **simulado can
 ## Arquitetura
 
 ```
-simulados_canonicos (A/2026, B/2026…, angoff_limitrofe)
+simulados_canonicos (A/2026, B/2026…, angoff_questoes)
   └─ questoes_canonicas (numero 1..N, conteúdo, gabarito)
         │  instanciar (cópia gerenciada + trigger de propagação)
         ▼
@@ -54,11 +54,11 @@ Tipos de simulado no admin:
 ### Fase 0 — Preparação
 - Criar a worktree `sanarflix-canonicos`, branch `feat/simulados-canonicos`.
 - **Snapshot de garantia do legado.** Gravar em `docs/` uma query de checksum: md5 agregado das linhas de `questoes_simulado`, contagens e soma de `answer_progress`, `resultados_alunos_tri` e `resultados_ies_tri`, e md5 de `simulados_admin` (colunas atuais). Ela é rodada de novo ao fim de cada fase e precisa dar idêntico.
-- Unidade do Angoff já decidida: acerto esperado do aluno limítrofe, de 0 a 1 (`check angoff_limitrofe between 0 and 1`).
-- Canônico de transição (Fase 1b), definido pelo João em 04/12: **Simulado H 2026** (`codigo = 'H'`, `ano = 2026`). Angoff de **65 questões de 100**, gravado como `angoff_limitrofe = 0.65`.
+- Angoff no banco: inteiro de questões (decisão do João em 04/12). O motor recebe a proporção = `angoff_questoes / nº de questões do canônico` (ver Fase 4).
+- Canônico de transição (Fase 1b), definido pelo João em 04/12: **Simulado H 2026** (`codigo = 'H'`, `ano = 2026`). Angoff de **65 questões**, gravado como `angoff_questoes = 65` (inteiro).
 
 ### Fase 1 — Banco (migration nova em `supabase/migrations/`)
-- `simulados_canonicos`: `id, codigo text, ano int, nome_interno, descricao, angoff_limitrofe numeric null, status ('rascunho','publicado','arquivado'), created_by, created_at, updated_at`, unique `(ano, codigo)`.
+- `simulados_canonicos`: `id, codigo text, ano int, nome_interno, descricao, angoff_questoes int null (nº de acertos esperado do aluno limítrofe; check entre 1 e o nº de questões do canônico), status ('rascunho','publicado','arquivado'), created_by, created_at, updated_at`, unique `(ano, codigo)`.
 - `questoes_canonicas`: `id, canonico_id FK, numero int` (unique por canônico), os mesmos campos de conteúdo de `questoes_simulado` (`enunciado, alternativa_a..e, correta, comentario, imagem, imagem_2, imagem_comentario, grande_area, especialidade, tema, competencia`), `created_at, updated_at`. Reaproveitar o trigger `trg_normalize_grande_area`.
 - `simulados_admin`:
   - `+ canonico_id uuid null FK ON DELETE RESTRICT`
@@ -96,7 +96,7 @@ Família (conferida em produção em 04/12):
 - A única diferença é a URL das imagens em 16 questões (pasta do storage por simulado).
 
 Migration de backfill, numa transação, **depois** da Fase 1 e **antes** de ligar o trigger de proteção (ou com a flag de sessão):
-1. Criar o canônico **H/2026** ("Simulado H 2026") com `angoff_limitrofe = 0.65` (65 de 100).
+1. Criar o canônico **H/2026** ("Simulado H 2026") com `angoff_questoes = 65`.
 2. Inserir as 100 `questoes_canonicas` copiando o conteúdo das linhas do 2º UVA, com `numero = numero_questao`. As URLs de imagem apontam para os arquivos já existentes do 2º UVA. Nenhum arquivo é movido.
 3. `UPDATE simulados_admin SET canonico_id` nos 3 ids.
 4. `UPDATE questoes_simulado SET questao_canonica_id` nas 300 linhas, casando por `numero_questao` **e** conferindo o hash do enunciado. Com `ASSERT`: exatamente 300 linhas casadas, todas as 3 × 100. Qualquer divergência aborta a transação.
@@ -130,7 +130,7 @@ Migration de backfill, numa transação, **depois** da Fase 1 e **antes** de lig
 
 **Mudança no motor (`run.py` + `rasch_engine.py`):**
 - O motor já tem `--scale-params` (DA/MA congelados), `--freeze-scale` e `--item-params`. A skill atual não documenta esses três.
-- Nova opção `--angoff <0–1>`. Depois de calibrar, o motor resolve `θ_corte` tal que `média_i P_i(θ_corte) = angoff` (curva característica do teste Rasch com os `b` calibrados, por bissecção). Daí calcula `DA = 15 / DP(θ da amostra)` e `MA = 60 − θ_corte · DA`, e aplica pela mesma rotina de `transform_theta_to_scale` usada pelo `--scale-params`.
+- Nova opção `--angoff <0–1>`. A skill calcula o valor como `angoff_questoes / nº de questões do canônico` (H/2026: 65/100 = 0,65). Se houver itens anulados ou excluídos na calibração, a proporção é aplicada sobre os itens efetivamente calibrados, já que um Angoff único não tem julgamento por item. Depois de calibrar, o motor resolve `θ_corte` tal que `média_i P_i(θ_corte) = angoff` (curva característica do teste Rasch com os `b` calibrados, por bissecção). Daí calcula `DA = 15 / DP(θ da amostra)` e `MA = 60 − θ_corte · DA`, e aplica pela mesma rotina de `transform_theta_to_scale` usada pelo `--scale-params`.
 - O `is_proficient_proprio` continua `score_proprio >= 60`.
 - Sem `--angoff`, o comportamento atual (65/15) fica intacto. É assim que o legado roda.
 - O motor registra no log `θ_corte`, DA e MA, e grava esses valores num JSON da rodada para auditoria.
