@@ -5,12 +5,14 @@
  * Reapresenta a lista antiga no vocabulário do console admin (`AdminTable`,
  * `AdminLoading/Error/Empty`, `DangerZone`) mantendo a lógica que já
  * funcionava: paginação server-side, busca com debounce, painel de suporte,
- * geração de links, edição de roles, exclusão (single e em massa, em chunks
- * de 3 via a edge `delete-user` já existente).
+ * geração de links, edição de roles e inativação (single e em massa, via a
+ * edge `delete-user`, que desde a Fase 7 de "inativar, não excluir" só
+ * inativa). Ninguém é excluído pela tela: inativo pode ser reativado, e a
+ * "exclusão real" é a anonimização (irreversível, preserva notas e respostas).
  *
  * Removido nesta reescrita (fora do contrato §B — não fazia parte da lista de
  * recursos pedida): os fluxos de "excluir/reenviar TODOS os usuários de uma
- * IES" que existiam via o filtro de IES. A exclusão em massa continua
+ * IES" que existiam via o filtro de IES. A inativação em massa continua
  * disponível via seleção de linhas.
  */
 import * as React from 'react';
@@ -53,7 +55,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  Trash2,
+  UserX,
+  RotateCcw,
+  EyeOff,
   Eye,
   UserCheck,
   Link,
@@ -73,6 +77,8 @@ import {
 import { logAdminAction } from '@/services/admin/logAction';
 import { UserSupportPanel } from './UserSupportPanel';
 import { UpdateUserEmailDialog } from './usuarios/UpdateUserEmailDialog';
+import { buildBuscaUsuariosOr } from './usuarios/buscaUsuarios';
+import { usersService } from '@/services/usersService';
 import { useAuth } from '@/contexts/AuthContext';
 import { can } from '@/experiences/access';
 import { Logger } from '@/utils/logger';
@@ -96,8 +102,10 @@ interface UserRow {
   acesso_expira_em: string | null;
   /** true quando o job já bloqueou o acesso por expiração. */
   acesso_expirado: boolean;
-  /** Fase 7 (inativar, não excluir): usuário inativado mantém o histórico. */
+  /** Fase 7 (inativar, não excluir): usuário inativado (ou anonimizado) mantém o histórico. */
   inativo: boolean;
+  /** Anonimizado: irreversível, sem nome/e-mail reais e sem login. */
+  anonimizado: boolean;
 }
 
 type AppRole = 'admin' | 'professor' | 'gestor' | 'gestor_grupo' | 'atendimento';
@@ -155,8 +163,18 @@ export interface UsersListTableProps {
   /** Abre o fluxo de "Trocar e-mail em massa" (diálogo controlado pela página). */
   onOpenBulkEmail: () => void;
   /** Totais do recorte filtrado atual (alimenta os indicadores do topo). */
-  onFilteredStats?: (stats: { totalUsers: number; totalAdmins: number }) => void;
+  onFilteredStats?: (stats: UsersFilteredStats) => void;
 }
+
+/** Totais do recorte (IES, semestre, papel, busca), sem o filtro de status. */
+export interface UsersFilteredStats {
+  totalUsers: number;
+  totalAdmins: number;
+  ativos: number;
+  inativos: number;
+}
+
+type StatusFilter = 'all' | 'ativo' | 'inativo';
 
 interface FailedUser {
   id: string;
@@ -174,7 +192,7 @@ interface DeleteProgress {
 }
 
 const ITEMS_PER_PAGE = 25;
-const BATCH_CHUNK_SIZE = 3; // Deve casar com MAX_BATCH_SIZE da edge function
+const BATCH_CHUNK_SIZE = 500; // Deve casar com MAX_BATCH_SIZE da edge function
 
 const EMPTY_DELETE_PROGRESS: DeleteProgress = { total: 0, done: 0, ok: 0, failed: [], active: false };
 
@@ -193,6 +211,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
   const [filterSemestre, setFilterSemestre] = useState<string>('all');
   /** 'all' | 'aluno' (sem papel privilegiado) | uma das PRIVILEGED_ROLES */
   const [filterRole, setFilterRole] = useState<string>('all');
+  const [filterStatus, setFilterStatus] = useState<StatusFilter>('all');
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [exporting, setExporting] = useState(false);
@@ -220,10 +239,11 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
   const [saving, setSaving] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  // Exclusão — single e em massa compartilham o mesmo fluxo (chunk de 3).
+  // Inativação — single e em massa compartilham o mesmo fluxo (chunks de 500).
   const [deleteTargets, setDeleteTargets] = useState<UserRow[] | null>(null);
   const [deleteProgress, setDeleteProgress] = useState<DeleteProgress>(EMPTY_DELETE_PROGRESS);
   const cancelDeleteRef = useRef(false);
+  const [anonimizarTarget, setAnonimizarTarget] = useState<UserRow | null>(null);
 
   // Seleção em massa (só canManage)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -236,7 +256,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
   // Limpa seleção ao trocar página/filtro
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [page, searchTerm, filterIes, filterSemestre, filterRole]);
+  }, [page, searchTerm, filterIes, filterSemestre, filterRole, filterStatus]);
 
 
   const selectableUsers = useMemo(
@@ -278,8 +298,14 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
    * `users`. Compartilhado entre a lista paginada e o export XLSX para que os
    * dois recortes nunca divirjam. Síncrono de propósito: `await` num builder
    * do supabase-js já dispara a requisição. */
-  const applyListFilters = useCallback(<T,>(initialQuery: T, roleFilter: RoleFilter | null): T => {
+  const applyListFilters = useCallback(<T,>(initialQuery: T, roleFilter: RoleFilter | null, status: StatusFilter = filterStatus): T => {
     let query = initialQuery as never;
+
+    if (status === 'ativo') {
+      query = (query as { eq: (c: string, v: unknown) => never }).eq('status', 'ativo');
+    } else if (status === 'inativo') {
+      query = (query as { neq: (c: string, v: unknown) => never }).neq('status', 'ativo');
+    }
 
     if (filterIes !== 'all') {
       query = (query as { eq: (c: string, v: unknown) => never }).eq('id_ies', filterIes);
@@ -297,18 +323,15 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
       }
     }
 
-    if (searchTerm.trim()) {
-      // Sanitiza apenas caracteres que quebram a sintaxe do filtro .or() do
-      // PostgREST (vírgulas/parênteses são delimitadores; %/_ são wildcards
-      // de LIKE). Pontos, @, hífens etc. são válidos em nomes/emails.
-      const sanitized = searchTerm.replace(/[%_,()]/g, '').trim();
-      if (sanitized) {
-        query = (query as { or: (v: string) => never }).or(`nome.ilike.%${sanitized}%,email.ilike.%${sanitized}%`);
-      }
+    // Busca literal: `_`, `%`, vírgula e parênteses não somem mais do termo
+    // (antes, e-mail com "_" não era encontrado) — ver buildBuscaUsuariosOr.
+    const orFilter = buildBuscaUsuariosOr(searchTerm);
+    if (orFilter) {
+      query = (query as { or: (v: string) => never }).or(orFilter);
     }
 
     return query as T;
-  }, [filterIes, filterSemestre, searchTerm]);
+  }, [filterIes, filterSemestre, searchTerm, filterStatus]);
 
   const fetchUsers = useCallback(async () => {
     const currentFetchId = ++fetchIdRef.current;
@@ -366,7 +389,8 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
         roles: rolesMap.get(u.id) || [],
         acesso_expira_em: expMap.get(u.id)?.expira_em ?? null,
         acesso_expirado: !!expMap.get(u.id)?.expirado_em,
-        inativo: u.status === 'inativo',
+        inativo: u.status !== 'ativo',
+        anonimizado: u.status === 'anonimizado',
       }));
 
       // Repete a checagem: a query de roles acima é assíncrona, então uma
@@ -375,28 +399,42 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
 
       // Administradores dentro do mesmo recorte (IES, semestre, busca, papel).
       let totalAdmins = 0;
-      if (filterRole === 'admin') totalAdmins = count || 0;
-      else if (filterRole === 'all') {
+      if (filterRole === 'admin' && filterStatus === 'all') totalAdmins = count || 0;
+      else if (filterRole === 'all' || filterRole === 'admin') {
         const adminFilter: RoleFilter = { mode: 'role', role: 'admin' };
         const { count: c, error: aErr } = await applyListFilters(
           supabase.from('users').select(USERS_SELECT + roleEmbed(adminFilter) as typeof USERS_SELECT, { count: 'exact', head: true }),
           adminFilter,
+          'all', // os cards ignoram o filtro de status
         );
         if (aErr) Logger.error('Error counting admins:', aErr);
         totalAdmins = c || 0;
       }
       if (currentFetchId !== fetchIdRef.current) return;
 
+      // Ativos × inativos no mesmo recorte, ignorando o filtro de status.
+      const contarStatus = async (status: StatusFilter) => {
+        const { count: c, error: sErr } = await applyListFilters(
+          supabase.from('users').select(USERS_SELECT + roleEmbed(roleFilter) as typeof USERS_SELECT, { count: 'exact', head: true }),
+          roleFilter,
+          status,
+        );
+        if (sErr) Logger.error('Error counting by status:', sErr);
+        return c || 0;
+      };
+      const [ativos, inativos] = await Promise.all([contarStatus('ativo'), contarStatus('inativo')]);
+      if (currentFetchId !== fetchIdRef.current) return;
+
       setUsers(mappedUsers);
       setTotalCount(count || 0);
-      onFilteredStatsRef.current?.({ totalUsers: count || 0, totalAdmins });
+      onFilteredStatsRef.current?.({ totalUsers: count || 0, totalAdmins, ativos, inativos });
     } catch (err) {
       Logger.error('Error fetching users:', err);
       setFetchError(err instanceof Error ? err.message : 'Erro ao carregar usuários.');
     } finally {
       setLoading(false);
     }
-  }, [page, applyListFilters, resolveRoleFilterIds, filterRole]);
+  }, [page, applyListFilters, resolveRoleFilterIds, filterRole, filterStatus]);
 
   /** Export XLSX do recorte atual (todos os filtros ativos, não só a página).
    * Pagina em blocos de 500; os papéis são lidos UMA vez (tabela pequena) para
@@ -449,7 +487,8 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
           // O export não usa a validade; a lista (fetchUsers) é quem a carrega.
           acesso_expira_em: null,
           acesso_expirado: false,
-          inativo: u.status === 'inativo',
+          inativo: u.status !== 'ativo',
+          anonimizado: u.status === 'anonimizado',
         }));
         setExportProgress(rows.length);
 
@@ -472,6 +511,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
           semestre: u.semestre ?? '',
           matricula_ra: u.matricula_ra ?? '',
           role: privileged.length > 0 ? privileged.join(', ') : 'aluno',
+          status: u.anonimizado ? 'anonimizado' : u.inativo ? 'inativo' : 'ativo',
         };
       });
 
@@ -503,7 +543,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
 
   useEffect(() => {
     setPage(0);
-  }, [searchTerm, filterIes, filterSemestre, filterRole]);
+  }, [searchTerm, filterIes, filterSemestre, filterRole, filterStatus]);
 
   // Se o total encolher (ex.: exclusão em massa zera a última página), a
   // página atual não pode ficar além do total — sem isso a lista mostraria
@@ -518,7 +558,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
   // Lista de falhas da exclusão em massa (toggle do AdminPartial abaixo).
   const [showDeleteFailures, setShowDeleteFailures] = useState(false);
 
-  // ──── Exclusão em chunks (single = batch de 1) ────
+  // ──── Inativação em chunks (single = batch de 1) ────
   const executeChunkedDelete = async (targets: UserRow[]) => {
     cancelDeleteRef.current = false;
     const total = targets.length;
@@ -533,27 +573,25 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
 
       const chunk = targets.slice(i, i + BATCH_CHUNK_SIZE);
       try {
-        const { data, error } = await supabase.functions.invoke('delete-user', {
-          body: { user_ids: chunk.map(u => u.id) },
-        });
-        if (error) throw error;
+        const data = await usersService.inativar(chunk.map(u => u.id));
+        if (!data.success) throw new Error(data.error || 'Falha ao inativar');
 
-        const deletedIds = new Set<string>(data?.results?.deleted ?? []);
-        totalOk += deletedIds.size;
-        (data?.results?.failed ?? []).forEach((f: { id: string; nome?: string; email?: string; error: string }) => {
+        const inativadosIds = new Set<string>(data.results?.inativados ?? data.results?.deleted ?? []);
+        totalOk += inativadosIds.size;
+        (data.results?.failed ?? []).forEach((f) => {
           failed.push({ id: f.id, nome: f.nome || '', email: f.email || '', error: f.error });
         });
 
-        if (deletedIds.size > 0) {
-          setUsers(prev => prev.filter(u => !deletedIds.has(u.id)));
+        if (inativadosIds.size > 0) {
+          setUsers(prev => prev.map(u => (inativadosIds.has(u.id) ? { ...u, inativo: true } : u)));
           setSelectedIds(prev => {
             const next = new Set(prev);
-            deletedIds.forEach(id => next.delete(id));
+            inativadosIds.forEach(id => next.delete(id));
             return next;
           });
         }
       } catch (err) {
-        Logger.error('[UsersListTable] delete chunk error:', err);
+        Logger.error('[UsersListTable] inativar chunk error:', err);
         chunk.forEach(u => failed.push({ id: u.id, nome: u.nome, email: u.email, error: 'Falha de rede/servidor' }));
       }
 
@@ -561,10 +599,9 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
     }
 
     setDeleteProgress(prev => ({ ...prev, active: false }));
-    setTotalCount(prev => Math.max(0, prev - totalOk));
 
-    if (failed.length > 0) toast.warning(`${totalOk} removido(s), ${failed.length} falharam`);
-    else if (totalOk > 0) toast.success(`${totalOk} usuário(s) removido(s) com sucesso`);
+    if (failed.length > 0) toast.warning(`${totalOk} inativado(s), ${failed.length} não inativado(s)`);
+    else if (totalOk > 0) toast.success(`${totalOk} usuário(s) inativado(s). O histórico foi preservado.`);
 
     fetchUsers();
   };
@@ -579,6 +616,34 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
     // Fire-and-forget: a DangerZone fecha aqui; o progresso/cancelamento
     // aparece abaixo da tabela (mesmo padrão do BulkRunner).
     void executeChunkedDelete(targets);
+  };
+
+  const reativarUsuario = async (user: UserRow) => {
+    setActionLoading(user.id);
+    try {
+      const res = await usersService.reativar([user.id]);
+      if (!res.success) toast.error(res.error || 'Falha ao reativar');
+      else if (res.reativados.length === 1) toast.success(`${user.nome} foi reativado e voltou a ter acesso.`);
+      else toast.warning(`Não reativado: ${res.ignorados[0]?.motivo ?? 'motivo desconhecido'}`);
+      fetchUsers();
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const confirmAnonimizar = async () => {
+    const target = anonimizarTarget;
+    setAnonimizarTarget(null);
+    if (!target) return;
+    setActionLoading(target.id);
+    try {
+      const res = await usersService.anonimizar(target.id);
+      if (res.success) toast.success(`Usuário anonimizado (${res.nome}). Notas e respostas foram preservadas.`);
+      else toast.error(`Não anonimizado: ${res.error}`);
+      fetchUsers();
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   // ──── Ações single-user existentes ────
@@ -767,9 +832,9 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
     const more = targets.length > 3 ? ` e mais ${targets.length - 3}` : '';
     return (
       <>
-        <strong className="font-mono">{targets.length}</strong> usuário{targets.length === 1 ? '' : 's'} será
-        {targets.length === 1 ? '' : 'ão'} removido{targets.length === 1 ? '' : 's'} permanentemente: {examples}
-        {more}.
+        <strong className="font-mono">{targets.length}</strong> usuário{targets.length === 1 ? '' : 's'} perde
+        {targets.length === 1 ? '' : 'm'} o acesso: {examples}
+        {more}. Notas, respostas e histórico de simulados são preservados, e dá para reativar depois.
       </>
     );
   })();
@@ -824,6 +889,16 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
           {EDITABLE_ROLES.map((r) => (
             <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
           ))}
+        </SelectContent>
+      </Select>
+      <Select value={filterStatus} onValueChange={(v) => setFilterStatus(v as StatusFilter)}>
+        <SelectTrigger className="w-full sm:w-[150px]" aria-label="Status">
+          <SelectValue placeholder="Status" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">Todos os status</SelectItem>
+          <SelectItem value="ativo">Ativos</SelectItem>
+          <SelectItem value="inativo">Inativos</SelectItem>
         </SelectContent>
       </Select>
       <Button variant="outline" size="sm" onClick={handleExportXlsx} disabled={exporting || loading}>
@@ -945,10 +1020,12 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
                           <Badge
                             variant="outline"
                             data-testid="tag-inativo"
-                            aria-label="Aluno inativo: mantém o histórico, sem acesso"
+                            aria-label={user.anonimizado
+                              ? 'Usuário anonimizado: sem dados pessoais nem login; histórico mantido'
+                              : 'Aluno inativo: mantém o histórico, sem acesso'}
                             className="h-4 rounded px-1.5 py-0 text-[9px] font-medium leading-none text-muted-foreground"
                           >
-                            Inativo
+                            {user.anonimizado ? 'Anonimizado' : 'Inativo'}
                           </Badge>
                         )}
                         {user.acesso_expira_em && (
@@ -1125,11 +1202,21 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
                                     <Mail className="h-4 w-4 mr-2" /> Alterar e-mail
                                   </DropdownMenuItem>
                                 )}
-                                {/* A edge recusa exclusão de admin server-side, mas a UI já
-                                    oculta a opção para não sugerir uma ação que vai falhar. */}
-                                {!isAdmin && (
+                                {/* A RPC recusa admin e o próprio usuário server-side, mas a UI
+                                    já oculta as opções para não sugerir uma ação que vai falhar. */}
+                                {!isAdmin && user.id !== authUser?.id && !user.inativo && (
                                   <DropdownMenuItem onClick={() => setDeleteTargets([user])}>
-                                    <Trash2 className="h-4 w-4 mr-2 text-red-600" /><span className="text-red-600">Remover Usuário</span>
+                                    <UserX className="h-4 w-4 mr-2 text-red-600" /><span className="text-red-600">Inativar usuário</span>
+                                  </DropdownMenuItem>
+                                )}
+                                {!isAdmin && user.inativo && !user.anonimizado && (
+                                  <DropdownMenuItem onClick={() => reativarUsuario(user)}>
+                                    <RotateCcw className="h-4 w-4 mr-2" /> Reativar usuário
+                                  </DropdownMenuItem>
+                                )}
+                                {!isAdmin && user.id !== authUser?.id && !user.anonimizado && (
+                                  <DropdownMenuItem onClick={() => setAnonimizarTarget(user)}>
+                                    <EyeOff className="h-4 w-4 mr-2 text-red-600" /><span className="text-red-600">Anonimizar (irreversível)</span>
                                   </DropdownMenuItem>
                                 )}
                               </>
@@ -1156,8 +1243,14 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
           <Button variant="outline" size="sm" onClick={onOpenBulkEmail}>
             <Mail className="h-4 w-4 mr-1" /> Trocar e-mail
           </Button>
-          <Button variant="outline" size="sm" className="text-red-600 dark:text-red-400" onClick={() => setDeleteTargets(users.filter(u => selectedIds.has(u.id)))}>
-            <Trash2 className="h-4 w-4 mr-1" /> Excluir
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-red-600 dark:text-red-400"
+            disabled={!users.some(u => selectedIds.has(u.id) && !u.inativo)}
+            onClick={() => setDeleteTargets(users.filter(u => selectedIds.has(u.id) && !u.inativo))}
+          >
+            <UserX className="h-4 w-4 mr-1" /> Inativar
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
             <X className="h-4 w-4 mr-1" /> Limpar seleção
@@ -1169,7 +1262,7 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
         <div className="rounded-xl border p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium">
-              {isDeleteBusy ? `Excluindo usuários… ${deleteProgress.done}/${deleteProgress.total}` : `Exclusão concluída: ${deleteProgress.ok} removido(s)`}
+              {isDeleteBusy ? `Inativando usuários… ${deleteProgress.done}/${deleteProgress.total}` : `Inativação concluída: ${deleteProgress.ok} inativado(s)`}
             </span>
             {isDeleteBusy ? (
               <Button variant="outline" size="sm" onClick={cancelDelete}>Cancelar</Button>
@@ -1210,11 +1303,28 @@ export const UsersListTable: React.FC<UsersListTableProps> = ({ iesList, canMana
         open={!!deleteTargets}
         onOpenChange={(open) => { if (!open) setDeleteTargets(null); }}
         level="high"
-        confirmWord="EXCLUIR"
-        title={`Excluir ${deleteTargets?.length ?? 0} usuário${(deleteTargets?.length ?? 0) === 1 ? '' : 's'}`}
+        confirmWord="INATIVAR"
+        title={`Inativar ${deleteTargets?.length ?? 0} usuário${(deleteTargets?.length ?? 0) === 1 ? '' : 's'}`}
         impact={deleteImpact}
-        actionLabel="Excluir"
+        actionLabel="Inativar"
         onConfirm={confirmDeleteTargets}
+      />
+
+      <DangerZone
+        open={!!anonimizarTarget}
+        onOpenChange={(open) => { if (!open) setAnonimizarTarget(null); }}
+        level="high"
+        confirmWord="ANONIMIZAR"
+        title="Anonimizar usuário"
+        impact={
+          <>
+            <strong>{anonimizarTarget?.nome}</strong> ({anonimizarTarget?.email}) terá nome, e-mail, telefone e matrícula
+            apagados e o login removido. <strong>Não dá para desfazer.</strong> Notas, respostas e histórico de simulados
+            continuam, ligados a um aluno anônimo.
+          </>
+        }
+        actionLabel="Anonimizar"
+        onConfirm={confirmAnonimizar}
       />
 
       <UpdateUserEmailDialog user={emailTarget} onOpenChange={(o) => { if (!o) setEmailTarget(null); }} onUpdated={fetchUsers} />

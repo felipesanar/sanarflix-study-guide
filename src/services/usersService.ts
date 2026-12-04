@@ -56,6 +56,8 @@ export interface DeleteUsersResult {
   has_more?: boolean;
   next_cursor?: number | null;
   results?: {
+    /** Fase 7: a edge `delete-user` só inativa; `deleted` é alias de `inativados`. */
+    inativados?: string[];
     deleted: string[];
     failed: Array<{ id: string; nome: string; email: string; error: string }>;
   };
@@ -102,38 +104,52 @@ export const usersService = {
   },
 
   /**
-   * Deleta um único usuário (com todas as suas dependências).
-   * Bloqueia auto-delete server-side.
+   * Inativa usuários (iniciativa "inativar, não excluir", Fase 7): bloqueia o
+   * login e preserva notas, respostas e consumo. Vai pela edge `delete-user`
+   * (que desde a Fase 7 só inativa); até 500 ids por chamada.
    */
-  async deleteOne(userId: string): Promise<DeleteUsersResult> {
+  async inativar(userIds: string[], motivo?: string): Promise<DeleteUsersResult> {
     const { data, error } = await supabase.functions.invoke('delete-user', {
-      body: { user_id: userId },
+      body: { user_ids: userIds, motivo: motivo ?? null },
     });
     if (error) {
-      Logger.error('[usersService.deleteOne] edge fn error', error);
-      return { success: false, error: 'Falha ao remover usuário' };
+      Logger.error('[usersService.inativar] edge fn error', error);
+      return { success: false, error: 'Falha ao inativar usuários' };
     }
     return data as DeleteUsersResult;
   },
 
+  /** Reativa usuários inativos (RPC `admin_reativar_usuarios`, só admin). */
+  async reativar(userIds: string[]): Promise<ReativarResult> {
+    const { data, error } = await supabase.rpc('admin_reativar_usuarios', { p_user_ids: userIds });
+    if (error) {
+      Logger.error('[usersService.reativar]', error);
+      return { success: false, reativados: [], ignorados: [], error: 'Falha ao reativar' };
+    }
+    const d = (data ?? {}) as { reativados?: string[]; ignorados?: Array<{ id: string; motivo: string }> };
+    return { success: true, reativados: d.reativados ?? [], ignorados: d.ignorados ?? [] };
+  },
+
   /**
-   * Batch delete (até MAX_BATCH_SIZE no server). Use junto com
-   * `resolveIesUsers` para paginar IES inteiras.
+   * Anonimiza um usuário (irreversível): some nome, e-mail, telefone, matrícula
+   * e o login; notas e respostas ficam, ligadas ao mesmo id.
    */
-  async deleteBatch(userIds: string[]): Promise<DeleteUsersResult> {
-    const { data, error } = await supabase.functions.invoke('delete-user', {
-      body: { user_ids: userIds },
+  async anonimizar(userId: string, motivo?: string): Promise<{ success: boolean; nome?: string; error?: string }> {
+    const { data, error } = await supabase.rpc('admin_anonimizar_usuario', {
+      p_user_id: userId,
+      p_motivo: motivo ?? null,
     });
     if (error) {
-      Logger.error('[usersService.deleteBatch] edge fn error', error);
-      return { success: false, error: 'Falha no batch delete' };
+      Logger.error('[usersService.anonimizar]', error);
+      return { success: false, error: error.message || 'Falha ao anonimizar' };
     }
-    return data as DeleteUsersResult;
+    const d = (data ?? {}) as { anonimizado?: boolean; nome?: string; motivo?: string };
+    return d.anonimizado ? { success: true, nome: d.nome } : { success: false, error: d.motivo || 'Não anonimizado' };
   },
 
   /**
    * Resolve IDs de usuários de uma IES (paginado). Use para iterar
-   * antes de chamar deleteBatch.
+   * antes de chamar `inativar`.
    */
   async resolveIesUsers(
     iesId: string,
@@ -247,6 +263,13 @@ export const usersService = {
     return data as BulkEmailUpdateResult;
   },
 };
+
+export interface ReativarResult {
+  success: boolean;
+  reativados: string[];
+  ignorados: Array<{ id: string; motivo: string }>;
+  error?: string;
+}
 
 export interface BulkEmailUpdateRowResult {
   email_antigo: string;
