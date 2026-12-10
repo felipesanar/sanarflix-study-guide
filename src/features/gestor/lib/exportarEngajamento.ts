@@ -45,8 +45,9 @@ export function textoRecorteCsv(r: RecorteExportacao): string {
 }
 
 /** Nome do arquivo (§10.7): `gestor-engajamento-<aba>-<slug da IES>-AAAA-MM-DD.csv`. */
-export function nomeArquivoExportacao(aba: AbaExportavel, iesNome: string, agora?: Date): string {
-  return nomeArquivoCsv(['engajamento', aba, slugIes(iesNome)], agora);
+export function nomeArquivoExportacao(aba: AbaExportavel, iesNome: string, agora?: Date, extensao: 'csv' | 'pdf' = 'csv'): string {
+  const nome = nomeArquivoCsv(['engajamento', aba, slugIes(iesNome)], agora);
+  return extensao === 'pdf' ? nome.replace(/\.csv$/, '.pdf') : nome;
 }
 
 type Linha = Record<string, string | number | null>;

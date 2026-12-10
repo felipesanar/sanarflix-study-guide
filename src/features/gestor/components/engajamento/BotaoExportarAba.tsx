@@ -4,6 +4,8 @@ import { useLocation } from 'react-router-dom';
 import { Icon } from '@/features/gestor/components/Icon';
 import { useEngajamentoConteudos, useEngajamentoQuestoes, useEngajamentoVisaoGeral } from '@/features/gestor/api/engajamento';
 import type { FiltrosEngajamento } from '@/features/gestor/hooks/useFiltrosEngajamento';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { baixarPdfEngajamento } from '@/features/gestor/lib/exportarEngajamentoPdf';
 import { baixarCsvSecoes, type SecaoCsv } from '@/features/gestor/lib/exportarCsv';
 import {
   nomeArquivoExportacao,
@@ -19,11 +21,12 @@ import {
  * agregados da aba atual, sem dado pessoal e portanto sem depender de
  * `podeExportar`. Sem `onExportar` fica desabilitado (dados da aba ainda não chegaram).
  */
-export function BotaoExportar({ onExportar }: { onExportar?: () => void }) {
-  return (
+export type FormatoExportacao = 'excel' | 'pdf';
+
+export function BotaoExportar({ onExportar }: { onExportar?: (formato: FormatoExportacao) => void }) {
+  const gatilho = (
     <button
       type="button"
-      onClick={onExportar}
       disabled={!onExportar}
       className="inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-60"
       style={{ ...ESTILO_GATILHO_FILTRO, fontWeight: 600 }}
@@ -31,6 +34,16 @@ export function BotaoExportar({ onExportar }: { onExportar?: () => void }) {
       <Icon name="download" size={15} />
       Exportar
     </button>
+  );
+  if (!onExportar) return gatilho;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{gatilho}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onExportar('excel')}>Excel</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onExportar('pdf')}>PDF</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -51,7 +64,11 @@ function abaDe(pathname: string): AbaExportavel {
   return 'visao-geral';
 }
 
-function baixar(aba: AbaExportavel, iesNome: string, secoes: SecaoCsv<unknown>[]) {
+function baixar(aba: AbaExportavel, iesNome: string, secoes: SecaoCsv<unknown>[], formato: FormatoExportacao) {
+  if (formato === 'pdf') {
+    void baixarPdfEngajamento(nomeArquivoExportacao(aba, iesNome, undefined, 'pdf'), secoes, { aba, iesNome });
+    return;
+  }
   baixarCsvSecoes(nomeArquivoExportacao(aba, iesNome), secoes);
 }
 
@@ -65,7 +82,7 @@ function ExportarVisaoGeral({ filtros, iesNome, alunoNome }: BotaoExportarAbaPro
   const recorte: RecorteExportacao = { inicio: filtros.inicio, fim: filtros.fim, semestre: filtros.semestre, alunoNome };
   return (
     <BotaoExportar
-      onExportar={data && iesNome ? () => baixar('visao-geral', iesNome, secoesVisaoGeral(data, recorte)) : undefined}
+      onExportar={data && iesNome ? (formato) => baixar('visao-geral', iesNome, secoesVisaoGeral(data, recorte), formato) : undefined}
     />
   );
 }
@@ -73,13 +90,13 @@ function ExportarVisaoGeral({ filtros, iesNome, alunoNome }: BotaoExportarAbaPro
 function ExportarQuestoes({ filtros, iesNome }: BotaoExportarAbaProps) {
   const { data } = useEngajamentoQuestoes(filtros);
   const recorte: RecorteExportacao = { inicio: filtros.inicio, fim: filtros.fim, semestre: filtros.semestre };
-  return <BotaoExportar onExportar={data && iesNome ? () => baixar('questoes', iesNome, secoesQuestoes(data, recorte)) : undefined} />;
+  return <BotaoExportar onExportar={data && iesNome ? (formato) => baixar('questoes', iesNome, secoesQuestoes(data, recorte), formato) : undefined} />;
 }
 
 function ExportarConteudos({ filtros, iesNome }: BotaoExportarAbaProps) {
   const { data } = useEngajamentoConteudos(filtros);
   const recorte: RecorteExportacao = { inicio: filtros.inicio, fim: filtros.fim, semestre: filtros.semestre, tipo: filtros.tipo };
-  return <BotaoExportar onExportar={data && iesNome ? () => baixar('conteudos', iesNome, secoesConteudos(data, recorte)) : undefined} />;
+  return <BotaoExportar onExportar={data && iesNome ? (formato) => baixar('conteudos', iesNome, secoesConteudos(data, recorte), formato) : undefined} />;
 }
 
 export function BotaoExportarAba(props: BotaoExportarAbaProps) {
