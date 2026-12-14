@@ -15,6 +15,11 @@ vi.mock('@/features/gestor/api/engajamento', () => ({
   useEngajamentoQuestoes: () => ({ data: undefined }),
   useEngajamentoConteudos: () => ({ data: undefined }),
 }));
+// O botão "Exportar" só oferece a lista nominal de alunos com `podeExportar`; o contexto real pede provedores que o layout não monta.
+vi.mock('@/features/gestor/api/queries', async () => ({
+  ...(await vi.importActual<typeof import('@/features/gestor/api/queries')>('@/features/gestor/api/queries')),
+  useGestorContexto: () => ({ data: { podeExportar: false } }),
+}));
 
 import EngajamentoLayout from '@/features/gestor/routes/engajamento/EngajamentoLayout';
 
@@ -33,6 +38,9 @@ const Sonda = () => {
 const VISAO = {
   ies: { id: 'ies-1', nome: 'PARACATU' },
   temDados: true,
+  // O botão "Exportar" lê o "hoje" do servidor e se há a foto da base no último dia do período.
+  periodo: { inicio: '2026-05-01', fim: '2026-10-22', hoje: '2026-10-22' },
+  kpis: { baseAtiva: 120, baseAtivaFim: 120 },
   recorte: { semestre: null, aluno: null },
   // Todos os 12 semestres com alunos, exceto quando o teste diz o contrário.
   semestres: Array.from({ length: 12 }, (_, i) => ({ semestre: i + 1, base: 10 })),

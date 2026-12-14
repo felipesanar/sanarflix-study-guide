@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { montarCsvSecoes } from '@/features/gestor/lib/exportarCsv';
 import {
+  nomeArquivoBaseAtiva,
   nomeArquivoExportacao,
+  secoesBaseAtiva,
   secoesConteudos,
   secoesQuestoes,
   secoesVisaoGeral,
   textoRecorteCsv,
 } from '@/features/gestor/lib/exportarEngajamento';
+import type { BaseAtivaEngajamento } from '@/features/gestor/api/types-engajamento';
 import { conteudosParacatu } from '../fixtures/engajamento/conteudos';
 import { questoesParacatu } from '../fixtures/engajamento/questoes';
 import { visaoGeralComAluno, visaoGeralParacatu } from '../fixtures/engajamento/visaoGeral';
@@ -116,6 +119,123 @@ describe('secoesVisaoGeral', () => {
     const texto = csv(secoesVisaoGeral(d, RECORTE));
     expect(texto).not.toContain('NaN');
     expect(texto).toContain('Baixo engajamento (1 a 3 dias);133;—');
+  });
+});
+
+describe('secoesVisaoGeral — escolha da base (do período ou atual)', () => {
+  /** FAI: período até 31/10, hoje 14/12; a base era 102 em 31/10 e hoje é 90. */
+  const periodoNoPassado = () => {
+    const d = visaoGeralParacatu();
+    d.periodo = { ...d.periodo, fim: '2026-10-31', hoje: '2026-12-14', dataBase: '2026-10-31' };
+    d.kpis = { ...d.kpis, baseAtiva: 90, baseAtivaFim: 102 };
+    return d;
+  };
+  const rec = { inicio: '2026-10-01', fim: '2026-10-31', semestre: null };
+  const indicadores = (s: ReturnType<typeof secoesVisaoGeral>) =>
+    (s[0].linhas as Array<Record<string, string | number | null>>).map((l) => `${l.Indicador};${l.Valor}`);
+
+  it('base do período: a linha do card (com a data) e, abaixo, a base de hoje, que é a dos demais indicadores', () => {
+    const l = indicadores(secoesVisaoGeral(periodoNoPassado(), rec, 'periodo'));
+    expect(l.slice(0, 2)).toEqual(['Base ativa em 31/10/2026;102', 'Base ativa hoje (base dos demais indicadores);90']);
+    expect(l).not.toContain('Base ativa;90');
+  });
+
+  it('base atual: só "Base ativa hoje", com a base de hoje', () => {
+    const l = indicadores(secoesVisaoGeral(periodoNoPassado(), rec, 'atual'));
+    expect(l[0]).toBe('Base ativa hoje;90');
+    expect(l.filter((x) => x.startsWith('Base ativa'))).toHaveLength(1);
+  });
+
+  it('sem escolha, o padrão é a base atual (o arquivo de sempre)', () => {
+    expect(indicadores(secoesVisaoGeral(periodoNoPassado(), rec))[0]).toBe('Base ativa hoje;90');
+  });
+
+  it('o resto do arquivo usa a base de hoje nas duas escolhas (% da base, engajados)', () => {
+    // da seção "Engajamento mês a mês" em diante o arquivo é idêntico nas duas escolhas; só as linhas "Base ativa" mudam
+    const depoisDosIndicadores = (b: 'periodo' | 'atual') =>
+      csv(secoesVisaoGeral(periodoNoPassado(), rec, b)).split('Engajamento mês a mês')[1];
+    expect(depoisDosIndicadores('periodo')).toBeTruthy();
+    expect(depoisDosIndicadores('periodo')).toBe(depoisDosIndicadores('atual'));
+    expect(csv(secoesVisaoGeral(periodoNoPassado(), rec, 'periodo'))).toContain('Alunos engajados;330');
+  });
+
+  it('período terminando hoje: a linha de sempre, "Base ativa", qualquer que seja a escolha', () => {
+    const d = visaoGeralParacatu(); // fim === hoje, baseAtivaFim === baseAtiva
+    expect(indicadores(secoesVisaoGeral(d, RECORTE, 'periodo'))[0]).toBe('Base ativa;521');
+    expect(indicadores(secoesVisaoGeral(d, RECORTE, 'atual'))[0]).toBe('Base ativa;521');
+  });
+
+  it('resposta sem baseAtivaFim (RPC de antes) e aluno filtrado: a linha de sempre, sem data inventada', () => {
+    const antiga = periodoNoPassado();
+    delete antiga.kpis.baseAtivaFim;
+    expect(indicadores(secoesVisaoGeral(antiga, rec, 'periodo'))[0]).toBe('Base ativa;90');
+    const aluno = visaoGeralComAluno();
+    aluno.periodo = { ...aluno.periodo, fim: '2026-10-10' };
+    expect(aluno.kpis.baseAtivaFim).toBeNull();
+    expect(indicadores(secoesVisaoGeral(aluno, rec, 'periodo'))[0]).toBe('Base ativa;1');
+  });
+});
+
+describe('lista nominal da base ativa (secoesBaseAtiva)', () => {
+  const base = (): BaseAtivaEngajamento => ({
+    dataBase: '2026-10-31',
+    total: 3,
+    alunos: [
+      { nome: 'Ana Clara Ribeiro', email: 'ana.ribeiro@fai.com.br', semestre: 12, perfil: 'Aluno', situacao: 'Inativo' },
+      { nome: 'Bruno Alves; o Jr.', email: 'bruno@fai.com.br', semestre: 12, perfil: 'Aluno', situacao: 'Inativo' },
+      { nome: '=Maria', email: 'maria@fai.com.br', semestre: 10, perfil: 'Aluno', situacao: 'Ativo' },
+    ],
+  });
+
+  it('uma seção, com a data, a IES, o semestre e o total no título, e as 5 colunas', () => {
+    const s = secoesBaseAtiva(base(), { iesNome: 'FAI', semestre: null });
+    expect(s).toHaveLength(1);
+    expect(s[0].titulo).toBe('Base ativa em 31/10/2026 · IES: FAI · Semestre: Todos · 3 alunos');
+    expect(s[0].colunas.map((c) => c.cabecalho)).toEqual([
+      'Nome',
+      'E-mail',
+      'Semestre',
+      'Perfil',
+      'Situação na plataforma (hoje)',
+    ]);
+  });
+
+  it('semestre filtrado e singular: "Semestre: 12º · 1 aluno"', () => {
+    const d = { ...base(), total: 1, alunos: base().alunos.slice(0, 1) };
+    expect(secoesBaseAtiva(d, { iesNome: 'FAI', semestre: 12 })[0].titulo).toBe(
+      'Base ativa em 31/10/2026 · IES: FAI · Semestre: 12º · 1 aluno',
+    );
+  });
+
+  it('uma linha por aluno, na ordem recebida, com semestre numérico (ordena certo no Excel)', () => {
+    const l = linhasDe(secoesBaseAtiva(base(), { iesNome: 'FAI', semestre: null }));
+    expect(l[1]).toBe('Nome;E-mail;Semestre;Perfil;Situação na plataforma (hoje)');
+    expect(l[2]).toBe('Ana Clara Ribeiro;ana.ribeiro@fai.com.br;12;Aluno;Inativo');
+    expect(l[4]).toBe("'=Maria;maria@fai.com.br;10;Aluno;Ativo");
+    expect(l).toHaveLength(5);
+  });
+
+  it('a situação sai como veio da RPC: separa quem já saiu (Inativo) de quem segue (Ativo), inclusive "Sem conta"', () => {
+    const d = base();
+    d.alunos.push({ nome: 'Zeca', email: 'zeca@fai.com.br', semestre: 11, perfil: 'Aluno', situacao: 'Sem conta na plataforma' });
+    const l = linhasDe(secoesBaseAtiva(d, { iesNome: 'FAI', semestre: null }));
+    const situacoes = l.slice(2).filter(Boolean).map((x) => x.split(';').pop());
+    expect(situacoes).toEqual(['Inativo', 'Inativo', 'Ativo', 'Sem conta na plataforma']);
+  });
+
+  it('célula com ";" vai entre aspas e a que começa com "=" é neutralizada (injeção de fórmula)', () => {
+    const texto = csv(secoesBaseAtiva(base(), { iesNome: 'FAI', semestre: null }));
+    expect(texto).toContain('"Bruno Alves; o Jr.";bruno@fai.com.br;12;Aluno;Inativo');
+    expect(texto).toContain("'=Maria");
+  });
+
+  it('nome do arquivo: IES, data da base e data de hoje', () => {
+    expect(nomeArquivoBaseAtiva('FAI', '2026-10-31', new Date(2026, 11, 14))).toBe(
+      'gestor-engajamento-base-ativa-fai-em-2026-10-31-2026-12-14.csv',
+    );
+    expect(nomeArquivoBaseAtiva('USCS - SÃO CAETANO', '2026-10-31', new Date(2026, 11, 14))).toBe(
+      'gestor-engajamento-base-ativa-uscs-sao-caetano-em-2026-10-31-2026-12-14.csv',
+    );
   });
 });
 

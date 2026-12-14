@@ -13,12 +13,20 @@ import { secaoCsv, nomeArquivoCsv, type SecaoCsv } from '@/features/gestor/lib/e
 import { formatData } from '@/features/gestor/lib/formatters';
 import { dec1, mesAno, pct1, slugIes } from '@/features/gestor/lib/engajamento';
 import type {
+  BaseAtivaEngajamento,
   ConteudosEngajamento,
+  LinhaBaseAtiva,
   QuestoesEngajamento,
   VisaoGeralEngajamento,
 } from '@/features/gestor/api/types-engajamento';
 
 export type AbaExportavel = 'visao-geral' | 'questoes' | 'conteudos';
+
+/**
+ * Qual base de alunos a exportação usa: `periodo` = a foto do último dia do período filtrado (o número do card "Base
+ * ativa"); `atual` = a base de hoje. Com período terminando hoje as duas são a mesma.
+ */
+export type BaseExportacao = 'periodo' | 'atual';
 
 export interface RecorteExportacao {
   /** `'AAAA-MM-DD'`. */
@@ -65,8 +73,35 @@ const mesRotulo = (mes: string, parcial: boolean) => `${mesAno(mes)}${parcial ? 
 
 const CICLO_SEMESTRE = { basico: 'Básico', clinico: 'Clínico', internato: 'Internato' } as const;
 
-/** Visão geral: KPIs, mês a mês, hábito, recência, consumo, especialidades e comparativo (§10.7). */
-export function secoesVisaoGeral(d: VisaoGeralEngajamento, r: RecorteExportacao): SecaoCsv<unknown>[] {
+/**
+ * A(s) linha(s) "Base ativa" da seção Indicadores.
+ *
+ * Só há duas bases diferentes quando o período termina no passado e a RPC trouxe a foto (`baseAtivaFim`). Nesse caso:
+ * - `periodo`: "Base ativa em dd/mm/aaaa" (o número do card) e, logo abaixo, "Base ativa hoje", que é a base dos demais
+ *   indicadores do arquivo (engajados, % da base, semestres);
+ * - `atual`: só "Base ativa hoje".
+ * Nos demais casos (período até hoje, aluno filtrado, resposta antiga) a linha é a de sempre: "Base ativa".
+ */
+function linhasBaseAtiva(d: VisaoGeralEngajamento, base: BaseExportacao): Linha[] {
+  const k = d.kpis;
+  const fotoEmOutraData = k.baseAtivaFim != null && d.periodo.fim < d.periodo.hoje;
+  if (!fotoEmOutraData) return [{ Indicador: 'Base ativa', Valor: k.baseAtiva }];
+  if (base === 'atual') return [{ Indicador: 'Base ativa hoje', Valor: k.baseAtiva }];
+  return [
+    { Indicador: `Base ativa em ${formatData(d.periodo.dataBase ?? d.periodo.fim)}`, Valor: k.baseAtivaFim ?? null },
+    { Indicador: 'Base ativa hoje (base dos demais indicadores)', Valor: k.baseAtiva },
+  ];
+}
+
+/**
+ * Visão geral: KPIs, mês a mês, hábito, recência, consumo, especialidades e comparativo (§10.7).
+ * `baseEscolhida` só muda as linhas "Base ativa" (ver `linhasBaseAtiva`); o resto do arquivo usa a base de hoje, como a tela.
+ */
+export function secoesVisaoGeral(
+  d: VisaoGeralEngajamento,
+  r: RecorteExportacao,
+  baseEscolhida: BaseExportacao = 'atual',
+): SecaoCsv<unknown>[] {
   const rec = textoRecorteCsv(r);
   const k = d.kpis;
   const porAluno = d.aluno !== null;
@@ -77,7 +112,7 @@ export function secoesVisaoGeral(d: VisaoGeralEngajamento, r: RecorteExportacao)
 
   return [
     secao('Indicadores', rec, ['Indicador', 'Valor'], [
-      { Indicador: 'Base ativa', Valor: k.baseAtiva },
+      ...linhasBaseAtiva(d, baseEscolhida),
       { Indicador: 'Alunos engajados', Valor: k.engajados },
       { Indicador: '% de alunos engajados', Valor: pct1(k.engajadosPct) },
       { Indicador: 'Sem retorno há 30+ dias', Valor: k.semRetorno30 },
@@ -142,6 +177,34 @@ export function secoesVisaoGeral(d: VisaoGeralEngajamento, r: RecorteExportacao)
       })),
     ),
   ];
+}
+
+/**
+ * Lista nominal da base ativa (nome, e-mail, semestre, perfil e situação na plataforma): a mesma população do card
+ * "Base ativa", para o gestor conferir quem está sendo contado e separar quem já saiu (inativo) de quem segue ativo. Tem dado pessoal (e-mail), então o front só a oferece com `podeExportar`.
+ * O título diz a data e o semestre da lista e o total, o número do card; o semestre de cada linha é o DA DATA.
+ */
+export function secoesBaseAtiva(d: BaseAtivaEngajamento, r: { iesNome: string; semestre: number | null }): SecaoCsv<unknown>[] {
+  const alunos = `${d.total} ${d.total === 1 ? 'aluno' : 'alunos'}`;
+  return [
+    secaoCsv<LinhaBaseAtiva>({
+      titulo: `Base ativa em ${formatData(d.dataBase)} · IES: ${r.iesNome} · Semestre: ${r.semestre === null ? 'Todos' : `${r.semestre}º`} · ${alunos}`,
+      colunas: [
+        { cabecalho: 'Nome', valor: (a) => a.nome },
+        { cabecalho: 'E-mail', valor: (a) => a.email },
+        { cabecalho: 'Semestre', valor: (a) => a.semestre },
+        { cabecalho: 'Perfil', valor: (a) => a.perfil },
+        // users.status não tem histórico: é a situação de hoje, mesmo numa lista de uma data passada.
+        { cabecalho: 'Situação na plataforma (hoje)', valor: (a) => a.situacao },
+      ],
+      linhas: d.alunos,
+    }),
+  ];
+}
+
+/** Nome do arquivo da lista: `gestor-engajamento-base-ativa-<IES>-em-<data da base>-<data de hoje>.csv`. */
+export function nomeArquivoBaseAtiva(iesNome: string, dataBase: string, agora?: Date): string {
+  return nomeArquivoCsv(['engajamento', 'base-ativa', slugIes(iesNome), `em-${dataBase}`], agora);
 }
 
 /** Questões: KPIs, evolução, por semestre e a taxonomia achatada (uma linha por nó de cada nível). */

@@ -60,12 +60,14 @@ export function visaoGeralParacatu(): VisaoGeralEngajamento {
       fim: '2026-10-22',
       dias: 175,
       hoje: '2026-10-22',
+      dataBase: '2026-10-22',
       mesReferenciaHabito: '2026-09',
       anterior: { inicio: '2025-11-07', fim: '2026-04-30', comparavelQuestoes: true, comparavelConteudos: false },
     },
     recorte: { semestre: null, aluno: null },
     kpis: {
       baseAtiva: 521,
+      baseAtivaFim: 521,
       engajados: 330,
       engajadosPct: 63.3,
       engajadosPctAnterior: null,
@@ -158,6 +160,7 @@ export function visaoGeralSemestre8(): VisaoGeralEngajamento {
     kpis: {
       ...base.kpis,
       baseAtiva: 80,
+      baseAtivaFim: 80,
       engajados: 52,
       engajadosPct: 65.0,
       engajadosPctIes: 63.3,
@@ -180,6 +183,7 @@ export function visaoGeralComAluno(): VisaoGeralEngajamento {
     kpis: {
       ...base.kpis,
       baseAtiva: 1,
+      baseAtivaFim: null, // com aluno filtrado a RPC não calcula a foto: o card de base nem aparece
       engajados: 1,
       engajadosPct: 100.0,
       semRetorno30: 0,

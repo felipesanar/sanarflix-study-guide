@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { KpiCard, type EstadoKpi } from '@/features/gestor/components/KpiCard';
 import { META_VAZIA_ENGAJAMENTO } from '@/features/gestor/components/engajamento/BlocoEngajamento';
-import { formatNumero, formatPct } from '@/features/gestor/lib/formatters';
+import { formatData, formatNumero, formatPct } from '@/features/gestor/lib/formatters';
 import { deltaPp, rotuloPeriodoAnterior, rotuloRecencia } from '@/features/gestor/lib/engajamento';
 import type { Meta } from '@/features/gestor/api/types';
 import type { SituacaoAlunoEngajamento, VisaoGeralEngajamento } from '@/features/gestor/api/types-engajamento';
@@ -22,8 +22,10 @@ const SEM_COMPARATIVO = 'sem comparativo para este período';
  * critério técnico longo da RPC (`meta.criterio`), e sem a linha "Fonte".
  */
 const CRITERIO = {
-  baseAtiva: 'Alunos da sua instituição com acesso vigente ao SanarFlix, do 1º ao 12º semestre.',
-  engajados: 'Alunos da base ativa que resolveram ao menos uma questão ou abriram ao menos um conteúdo no período.',
+  baseAtiva:
+    'Alunos da sua instituição com acesso vigente ao SanarFlix no último dia do período escolhido, do 1º ao 12º semestre. ' +
+    'Os demais indicadores desta tela (alunos engajados, quem não voltou, semestres) usam a base de hoje.',
+  engajados: 'Alunos da base ativa de hoje que resolveram ao menos uma questão ou abriram ao menos um conteúdo no período.',
   semRetorno: 'Alunos que já usaram o SanarFlix, mas estão há 30 dias ou mais sem nenhuma atividade.',
   questoes: 'Questões respondidas pelos alunos no período.',
   acerto: 'Percentual de acertos entre as questões respondidas no período.',
@@ -109,6 +111,16 @@ export function KpisEngajamento({ dados, meta, periodo, estado = 'ok', onTentarN
   const rotuloAnterior = dados ? rotuloPeriodoAnterior(periodo, dados.periodo.dias) : '';
   const anterior = dados?.periodo.anterior;
 
+  // Card "Base ativa": a foto do último dia do período (`baseAtivaFim`). Só ele; o resto da tela segue com a base de
+  // hoje (`baseAtiva`, D17). Sem `baseAtivaFim` (resposta de antes da migration) o card cai na base de hoje, e o
+  // rodapé não afirma data nenhuma.
+  const baseDoCard = k ? (k.baseAtivaFim ?? k.baseAtiva) : null;
+  const per = dados?.periodo;
+  const rodapeBase =
+    k?.baseAtivaFim != null && per && per.fim < per.hoje
+      ? `alunos com acesso em ${formatData(per.dataBase ?? per.fim)}`
+      : 'alunos com acesso vigente';
+
   if (k && aluno && alunoRecorte) {
     return (
       <div data-testid="kpis-engajamento" data-modo="aluno" className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -169,10 +181,10 @@ export function KpisEngajamento({ dados, meta, periodo, estado = 'ok', onTentarN
         testId="kpi-base-ativa"
         criterio={CRITERIO.baseAtiva}
         titulo="Base ativa"
-        valor={formatNumero(k?.baseAtiva ?? null)}
-        valorNumerico={k?.baseAtiva ?? null}
+        valor={formatNumero(baseDoCard)}
+        valorNumerico={baseDoCard}
         formatarValor={formatNumero}
-        rodape="alunos com acesso vigente"
+        rodape={rodapeBase}
       />
       <KpiCard
         {...comum}

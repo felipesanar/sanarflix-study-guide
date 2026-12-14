@@ -66,7 +66,12 @@ export default function EngajamentoLayout() {
               filtros={filtros}
               semestresDisponiveis={dados?.semestres.filter((s) => s.base > 0).map((s) => s.semestre)}
             />
-            <BotaoExportarAba filtros={filtros} iesNome={dados?.ies.nome} alunoNome={alunoDoRecorte?.nome ?? null} />
+            <BotaoExportarAba
+              filtros={filtros}
+              iesNome={dados?.ies.nome}
+              alunoNome={alunoDoRecorte?.nome ?? null}
+              hoje={dados?.periodo.hoje}
+            />
           </div>
         }
       >
