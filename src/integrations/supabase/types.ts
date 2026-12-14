@@ -4523,6 +4523,16 @@ export type Database = {
           semestre: number
         }[]
       }
+      eng_base_ativa_na_data: {
+        Args: { p_data: string; p_ies: string }
+        Returns: {
+          email: string
+          id_ies: string
+          nome: string
+          sanarflix_user_id: string
+          semestre: number
+        }[]
+      }
       eng_delta_questoes: {
         Args: { p_ate: string; p_questoes: string[]; p_sinal: number }
         Returns: Json
@@ -4726,6 +4736,10 @@ export type Database = {
           p_sem_atividade_14d?: boolean
           p_semestre?: number
         }
+        Returns: Json
+      }
+      get_gestor_engajamento_base_ativa: {
+        Args: { p_data: string; p_ies_id: string; p_semestre?: number }
         Returns: Json
       }
       get_gestor_engajamento_conteudo_alunos: {

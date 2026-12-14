@@ -225,6 +225,8 @@ describe('contrato do envelope do Engajamento: o que o tipo declara é o que o S
     ['get_gestor_engajamento_conteudos', 'ConteudosEngajamento', ['kpis', 'meses', 'dias', 'semestres', 'arvore']],
     ['get_gestor_engajamento_conteudo_alunos', 'ConteudoAlunosEngajamento', ['conteudo', 'resumo', 'alunos']],
     ['get_gestor_engajamento_export_alunos', 'ExportAlunosEngajamento', ['alunos']],
+    // lista nominal da base ativa numa data (migration 20261214140805): o `total` é o número do card "Base ativa"
+    ['get_gestor_engajamento_base_ativa', 'BaseAtivaEngajamento', ['dataBase', 'total', 'alunos']],
     ['get_gestor_engajamento_versao', 'VersaoEngajamento', ['atualizadoEm', 'versao']],
     ['get_admin_engajamento', 'AdminEngajamento', ['periodo', 'recorte', 'rede', 'ranking', 'meses', 'semestres']],
   ];
