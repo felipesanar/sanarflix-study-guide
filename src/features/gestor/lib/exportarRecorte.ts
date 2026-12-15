@@ -118,6 +118,8 @@ export interface DadosExportRecorte {
   detalhamento?: Detalhamento;
   questoes?: Questao[];
   alunos?: LinhaAluno[];
+  /** Nome de cada simulado por id (cronograma) — reserva quando a evolução não traz o nome. */
+  nomesSimulados?: Record<string, string>;
   meta?: Meta;
 }
 
@@ -454,14 +456,91 @@ function aplicarFormato(
   colunasPct: number[],
   totalLinhas: number,
   primeiraLinha = 1,
+  formato = '0.0"%"',
 ) {
   colunasPct.forEach((col) => {
     for (let i = 0; i < totalLinhas; i += 1) {
       const ref = XLSX.utils.encode_cell({ r: primeiraLinha + i, c: col });
       const celulaAba = aba[ref] as XLSX.CellObject | undefined;
-      if (celulaAba && typeof celulaAba.v === 'number') celulaAba.z = '0.0"%"';
+      if (celulaAba && typeof celulaAba.v === 'number') celulaAba.z = formato;
     }
   });
+}
+
+/** Colunas A–F da aba "Alunos"; as colunas de simulado começam logo depois. */
+const COLUNAS_FIXAS_ALUNOS = 6;
+
+export interface AbaAlunos {
+  /** Matriz completa da aba: aviso LGPD, contagem, nota das colunas, cabeçalho e uma linha por aluno. */
+  linhas: (string | number | null)[][];
+  colunasSimulados: { id: string; nome: string }[];
+  totalAlunos: number;
+}
+
+/**
+ * Monta a aba "Alunos" do XLSX: colunas fixas A–F + UMA coluna por simulado
+ * com a proficiência (nota TRI, 0–100 — não é percentual de acerto) do aluno.
+ * O casamento é por `simuladoId`, nunca por posição; aluno sem nota no
+ * simulado sai com célula VAZIA, nunca zero. Com simulados escolhidos no
+ * arquivo (`simuladosIds`), só eles viram coluna.
+ */
+export function montarAbaAlunos(dados: DadosExportRecorte): AbaAlunos {
+  const alunos = dados.alunos ?? [];
+  const escolhidos = dados.simuladosIds ?? [];
+  const nomes = new Map<string, string>(Object.entries(dados.nomesSimulados ?? {}));
+  dados.visaoGeral.evolucao.forEach((ponto) => nomes.set(ponto.simuladoId, ponto.nome));
+
+  const ids: string[] = [];
+  const vistos = new Set<string>();
+  alunos.forEach((aluno) =>
+    aluno.proficiencias.forEach((p) => {
+      if (p.simuladoId === null || vistos.has(p.simuladoId)) return;
+      vistos.add(p.simuladoId);
+      ids.push(p.simuladoId);
+    }),
+  );
+  const colunasSimulados = ids
+    .map((id, indice) => ({ id, nome: nomes.get(id) ?? `Simulado ${indice + 1}` }))
+    .filter((coluna) => escolhidos.length === 0 || escolhidos.includes(coluna.id));
+
+  const letra = (indice: number) => XLSX.utils.encode_col(indice);
+  const nota =
+    colunasSimulados.length === 0
+      ? []
+      : [
+          `${
+            colunasSimulados.length === 1
+              ? `Coluna ${letra(COLUNAS_FIXAS_ALUNOS)}`
+              : `Colunas ${letra(COLUNAS_FIXAS_ALUNOS)} a ${letra(COLUNAS_FIXAS_ALUNOS + colunasSimulados.length - 1)}`
+          }: proficiência (0–100) de cada aluno em cada simulado. Célula vazia = aluno não fez o simulado (dado não medido, nunca zero).`,
+        ];
+
+  const linhas: (string | number | null)[][] = [
+    [AVISO_LGPD],
+    [`${alunos.length} alunos incluídos`],
+    nota,
+    [
+      'Aluno', 'Semestre', 'Grupo', 'Tendência', 'Simulados com nota', 'Última proficiência (0–100)',
+      ...colunasSimulados.map((coluna) => coluna.nome),
+    ],
+    ...alunos.map((aluno) => {
+      const notas = aluno.proficiencias.map((p) => p.valor).filter((v): v is number => v !== null);
+      const porSimulado = new Map<string, number | null>();
+      aluno.proficiencias.forEach((p) => {
+        if (p.simuladoId !== null) porSimulado.set(p.simuladoId, celula(p.valor));
+      });
+      return [
+        aluno.nome,
+        aluno.semestre,
+        rotuloGrupo(aluno.grupo),
+        ROTULO_TENDENCIA[aluno.tendencia],
+        notas.length,
+        celula(notas.length > 0 ? notas[notas.length - 1] : null),
+        ...colunasSimulados.map((coluna) => porSimulado.get(coluna.id) ?? null),
+      ];
+    }),
+  ];
+  return { linhas, colunasSimulados, totalAlunos: alunos.length };
 }
 
 export function exportarRecorteXlsx(dados: DadosExportRecorte, blocos: BlocoExport[]): string {
@@ -594,27 +673,20 @@ export function exportarRecorteXlsx(dados: DadosExportRecorte, blocos: BlocoExpo
   }
 
   if (blocos.includes('alunos')) {
-    const alunos = dados.alunos ?? [];
-    const aba = XLSX.utils.aoa_to_sheet([
-      [AVISO_LGPD],
-      [`${alunos.length} alunos incluídos`],
-      [],
-      ['Aluno', 'Semestre', 'Grupo', 'Tendência', 'Simulados com nota', 'Última proficiência (%)'],
-      ...alunos.map((aluno) => {
-        const notas = aluno.proficiencias.map((p) => p.valor).filter((v): v is number => v !== null);
-        return [
-          aluno.nome,
-          aluno.semestre,
-          rotuloGrupo(aluno.grupo),
-          ROTULO_TENDENCIA[aluno.tendencia],
-          notas.length,
-          celula(notas.length > 0 ? notas[notas.length - 1] : null),
-        ];
-      }),
-    ]);
-    aba['!cols'] = [{ wch: 38 }, { wch: 10 }, { wch: 32 }, { wch: 14 }, { wch: 18 }, { wch: 22 }];
+    const { linhas, colunasSimulados, totalAlunos } = montarAbaAlunos(dados);
+    const aba = XLSX.utils.aoa_to_sheet(linhas);
+    aba['!cols'] = [
+      { wch: 38 }, { wch: 10 }, { wch: 32 }, { wch: 14 }, { wch: 18 }, { wch: 26 },
+      ...colunasSimulados.map(() => ({ wch: 18 })),
+    ];
     aba['!freeze'] = 'A5';
-    aplicarFormato(aba, [5], alunos.length, 4);
+    aplicarFormato(
+      aba,
+      [COLUNAS_FIXAS_ALUNOS - 1, ...colunasSimulados.map((_, i) => COLUNAS_FIXAS_ALUNOS + i)],
+      totalAlunos,
+      4,
+      '0.0',
+    );
     XLSX.utils.book_append_sheet(livro, aba, 'Alunos');
   }
 

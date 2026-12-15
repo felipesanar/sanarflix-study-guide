@@ -187,6 +187,7 @@ export function DialogExportarDados({ aberto, onAbertoChange, iesId }: DialogExp
           detalhamento,
           questoes: questoes?.data,
           alunos: alunos?.data,
+          nomesSimulados: Object.fromEntries(itensCronograma.map((item) => [item.id, item.nome])),
           meta,
         },
         escolhidos.map((b) => b.id),
