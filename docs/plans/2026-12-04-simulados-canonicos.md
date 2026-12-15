@@ -26,6 +26,12 @@ O objetivo é que as questões e o limítrofe de Angoff morem num **simulado can
 5. **Correções no canônico; anulação por aplicação.** Enunciado, comentário, tema e área são corrigidos uma vez e propagam. A anulação pode valer para uma aplicação só ou ser disparada para todas.
 6. **Uma rodada TRI = um canônico.** A calibração é pooled entre as aplicações dele, como a skill já faz por rodada. Numa reaplicação, a calibração junta as antigas e as novas, e só as novas sobem.
 7. **O motor ancora o Angoff (acerto esperado %) em 60, com DP 15.** Front e RPCs não mudam. Detalhes na Fase 4.
+8. **TRI sem Angoff continua existindo** (decisão do João em 15/12). Alguns simulados terão TRI calibrado sem Angoff, com o script atual (escala própria 65/15). Cada aplicação guarda seu **modo de TRI**:
+   - `angoff`: calibra com o Angoff do canônico, limítrofe em 60;
+   - `sem_angoff`: calibra como hoje, sem `--angoff`;
+   - `nenhum`: não entra no TRI (reciclados, aplicações atípicas).
+
+   O modo `angoff` só é permitido se o canônico tiver `angoff_questoes`. Um canônico pode existir sem Angoff, e aí as aplicações dele são `sem_angoff` ou `nenhum`.
 
 ## Arquitetura
 
@@ -34,19 +40,19 @@ simulados_canonicos (A/2026, B/2026…, angoff_questoes)
   └─ questoes_canonicas (numero 1..N, conteúdo, gabarito)
         │  instanciar (cópia gerenciada + trigger de propagação)
         ▼
-simulados_admin (nome público, IES, datas; canonico_id, aplica_tri)
+simulados_admin (nome público, IES, datas; canonico_id, modo_tri)
   └─ questoes_simulado (como hoje + questao_canonica_id)
         └─ answer_progress / resultados_*_tri (inalterados)
 ```
 
 Tipos de simulado no admin:
 
-| Tipo | `canonico_id` | Ordem | `aplica_tri` | Origem das questões |
+| Tipo | `canonico_id` | Ordem | `modo_tri` | Origem das questões |
 |---|---|---|---|---|
 | Canônico | — (tabela própria) | numero canônico | — | XLSX, uma vez |
-| Vinculado | sim | igual ao canônico | true | geradas pelo banco |
-| Especial | sim | própria (UNIATENAS) ou padrão | true/false (reciclado = false) | geradas pelo banco |
-| Avulso | null | XLSX | conforme escolha | fluxo atual (trilhas, casos fora do padrão) |
+| Vinculado | sim | igual ao canônico | `angoff` (padrão se o canônico tem Angoff), `sem_angoff` ou `nenhum` | geradas pelo banco |
+| Especial | sim | própria (UNIATENAS) ou padrão | qualquer um (reciclado = `nenhum`) | geradas pelo banco |
+| Avulso | null | XLSX | `sem_angoff` ou `nenhum` (sem canônico, não há Angoff) | fluxo atual (trilhas, casos fora do padrão) |
 | Legado | null | — | — | não muda |
 
 ## Fases (uma por sessão, worktree via `work\nova-tarefa.ps1`; nada em `sanarflix-principal`)
@@ -58,13 +64,16 @@ Tipos de simulado no admin:
 - Canônico de transição (Fase 1b), definido pelo João em 04/12: **Simulado H 2026** (`codigo = 'H'`, `ano = 2026`). Angoff de **65 questões**, gravado como `angoff_questoes = 65` (inteiro).
 
 ### Fase 1 — Banco (migration nova em `supabase/migrations/`)
-- `simulados_canonicos`: `id, codigo text, ano int, nome_interno, descricao, angoff_questoes int null (nº de acertos esperado do aluno limítrofe; check entre 1 e o nº de questões do canônico), status ('rascunho','publicado','arquivado'), created_by, created_at, updated_at`, unique `(ano, codigo)`.
+- `simulados_canonicos`: `id, codigo text, ano int, nome_interno, descricao, angoff_questoes int null (nº de acertos esperado do aluno limítrofe; check entre 1 e o nº de questões do canônico; null = canônico sem Angoff), status ('rascunho','publicado','arquivado'), created_by, created_at, updated_at`, unique `(ano, codigo)`.
 - `questoes_canonicas`: `id, canonico_id FK, numero int` (unique por canônico), os mesmos campos de conteúdo de `questoes_simulado` (`enunciado, alternativa_a..e, correta, comentario, imagem, imagem_2, imagem_comentario, grande_area, especialidade, tema, competencia`), `created_at, updated_at`. Reaproveitar o trigger `trg_normalize_grande_area`.
 - `simulados_admin`:
   - `+ canonico_id uuid null FK ON DELETE RESTRICT`
-  - `+ aplica_tri boolean not null default true`
+  - `+ modo_tri text not null default 'sem_angoff' check (modo_tri in ('angoff','sem_angoff','nenhum'))`
+  - Trigger de validação: `modo_tri = 'angoff'` exige `canonico_id` com `angoff_questoes` preenchido. Também bloqueia trocar o modo depois que o simulado já tem linhas em `resultados_alunos_tri`.
+  - O default `sem_angoff` nos legados é só um rótulo, coerente com o que eles já são, e não dispara nada.
+  - O RPC de criação define o padrão: `angoff` se o canônico tem Angoff, senão `sem_angoff`. O admin pode trocar.
   - `+ ordem_personalizada boolean not null default false`
-  - Todas as colunas são aditivas e nullable/default, então o legado fica com null/true/false sem rewrite de dado. Conferir no snapshot que `aplica_tri` default não altera checksum das colunas antigas.
+  - Todas as colunas são aditivas e nullable/default, então o legado fica com null/true/false sem rewrite de dado. Conferir no snapshot que o default de `modo_tri` não altera o checksum das colunas antigas.
 - `questoes_simulado`:
   - `+ questao_canonica_id uuid null FK ON DELETE RESTRICT`
   - unique parcial `(simulado_id, questao_canonica_id) WHERE questao_canonica_id IS NOT NULL`
@@ -98,7 +107,7 @@ Família (conferida em produção em 04/12):
 Migration de backfill, numa transação, **depois** da Fase 1 e **antes** de ligar o trigger de proteção (ou com a flag de sessão):
 1. Criar o canônico **H/2026** ("Simulado H 2026") com `angoff_questoes = 65`.
 2. Inserir as 100 `questoes_canonicas` copiando o conteúdo das linhas do 2º UVA, com `numero = numero_questao`. As URLs de imagem apontam para os arquivos já existentes do 2º UVA. Nenhum arquivo é movido.
-3. `UPDATE simulados_admin SET canonico_id` nos 3 ids.
+3. `UPDATE simulados_admin SET canonico_id = <H>, modo_tri = 'angoff'` nos 3 ids.
 4. `UPDATE questoes_simulado SET questao_canonica_id` nas 300 linhas, casando por `numero_questao` **e** conferindo o hash do enunciado. Com `ASSERT`: exatamente 300 linhas casadas, todas as 3 × 100. Qualquer divergência aborta a transação.
 - **Só as colunas novas são escritas.** Ids, enunciados, gabaritos, URLs das cópias, `answer_progress` e `simulados_finalizados` ficam intactos. Os simulados continuam com o nome atual.
 - Prova: antes e depois do backfill, o checksum das colunas antigas dessas 300 linhas e a contagem e soma de `answer_progress` dos 3 simulados precisam ser idênticos.
@@ -110,14 +119,15 @@ Migration de backfill, numa transação, **depois** da Fase 1 e **antes** de lig
 
 ### Fase 3 — Front admin (`src/components/admin/simulados/`, `src/services/admin/simulados.ts`)
 - `SimuladoConfigDialog.tsx`: primeiro passo **"Que tipo de simulado?"** com as opções Canônico, Vinculado, Especial e Avulso.
-  - **Canônico:** código, ano, nome interno, Angoff e o XLSX. Reaproveitar `handleFileChange`, o template e `xlsxImageExtractor.ts`. Não pede IES nem datas.
+  - **Canônico:** código, ano, nome interno, Angoff **opcional** (checkbox "Sem Angoff") e o XLSX. O Angoff pode ser preenchido depois, enquanto nenhuma aplicação dele tiver resultado TRI. Reaproveitar `handleFileChange`, o template e `xlsxImageExtractor.ts`. Não pede IES nem datas.
   - **Vinculado:** select de canônico publicado (mostra o Angoff e o nº de questões, sem preview do XLSX) mais os campos atuais (nome público, IES, duração, modalidade, datas, liberação). Chama `admin_criar_simulado_vinculado`.
   - **Especial:** o mesmo que Vinculado, mais:
     - um toggle "Ordem própria", em que o admin sobe o XLSX da prova da IES e o casamento automático com prévia acontece como descrito na decisão 3. A lógica de casamento fica em `src/features/simulados-canonicos/casarQuestoes.ts`, com testes;
-    - o checkbox "Aplicar TRI" (desmarcado = reciclado/atípico).
-  - **Avulso:** o fluxo atual, sem mudanças (cobre trilhas).
+    - o mesmo seletor de TRI do Vinculado; reciclado/atípico = "Não aplicar".
+  - **Vinculado/Especial — seletor "TRI":** "Com Angoff (H/2026: 65 questões)", "Sem Angoff (escala atual)" ou "Não aplicar". "Com Angoff" fica desabilitado, com explicação, quando o canônico não tem Angoff.
+  - **Avulso:** o fluxo atual, mais o seletor "TRI" com "Sem Angoff" ou "Não aplicar" (cobre trilhas).
 - Nova aba **"Canônicos"** em `SimuladosPage.tsx`: lista com Angoff e status, as aplicações de cada um, edição de questões reaproveitando `QuestoesDialog.tsx` em modo canônico, e anulação "nesta aplicação / em todas".
-- `ProvasTab.tsx`: badge do canônico (ex.: "C/2026"), "Especial", "Avulso" ou "Legado".
+- `ProvasTab.tsx`: badge do canônico (ex.: "C/2026"), "Especial", "Avulso" ou "Legado", mais um badge do modo de TRI ("TRI · Angoff", "TRI · sem Angoff", "Sem TRI"). Editar o modo segue as regras do trigger.
 - `QuestoesDialog` numa aplicação vinculada: conteúdo só leitura, com o link "editar no canônico". A anulação local continua.
 - Edit de simulado vinculado: não troca o canônico depois de haver respostas.
 
@@ -132,15 +142,21 @@ Migration de backfill, numa transação, **depois** da Fase 1 e **antes** de lig
 - O motor já tem `--scale-params` (DA/MA congelados), `--freeze-scale` e `--item-params`. A skill atual não documenta esses três.
 - Nova opção `--angoff <0–1>`. A skill calcula o valor como `angoff_questoes / nº de questões do canônico` (H/2026: 65/100 = 0,65). Se houver itens anulados ou excluídos na calibração, a proporção é aplicada sobre os itens efetivamente calibrados, já que um Angoff único não tem julgamento por item. Depois de calibrar, o motor resolve `θ_corte` tal que `média_i P_i(θ_corte) = angoff` (curva característica do teste Rasch com os `b` calibrados, por bissecção). Daí calcula `DA = 15 / DP(θ da amostra)` e `MA = 60 − θ_corte · DA`, e aplica pela mesma rotina de `transform_theta_to_scale` usada pelo `--scale-params`.
 - O `is_proficient_proprio` continua `score_proprio >= 60`.
-- Sem `--angoff`, o comportamento atual (65/15) fica intacto. É assim que o legado roda.
+- Sem `--angoff`, o comportamento atual (65/15) fica intacto. É assim que rodam o legado e os simulados `sem_angoff`. **O script atual não muda para esse caso.**
 - O motor registra no log `θ_corte`, DA e MA, e grava esses valores num JSON da rodada para auditoria.
 - Antes de mudar, fazer um backup versionado do motor (ou um repositório git local). Rodar a partir de uma cópia fora do OneDrive, como a skill já orienta.
 - Testes no motor: para um conjunto sintético, o aluno com θ = θ_corte tem score 60; com angoff = acerto médio da amostra, o resultado bate com a TCC; a rodada sem `--angoff` dá o mesmo resultado bit a bit que hoje.
 
 **Mudança na skill (nova versão, com o modo legado preservado):**
-- **CP0:** pergunta "canônico ou legado?". No modo canônico, roda pelo conector uma query de conferência: aplicações do canônico com `aplica_tri`, nº de respondentes, se já têm resultado TRI, e o Angoff do canônico. O operador marca quais simulados **entram na calibração** (todos os do canônico) e quais **sobem** (só os sem resultado), e confirma o `--angoff`.
+- **CP0:** a query de conferência pelo conector lista, para o canônico ou os simulados informados, o `modo_tri` de cada um, o nº de respondentes, se já têm resultado TRI e o Angoff do canônico. A skill decide o modo da rodada:
+  - todos `angoff`: modo Angoff, com `--angoff`;
+  - todos `sem_angoff` ou legado: fluxo atual, idêntico ao de hoje, sem `--angoff`;
+  - simulado `nenhum`: é recusado;
+  - **mistura de `angoff` com `sem_angoff` na mesma rodada é bloqueada.** As notas sairiam em escalas diferentes.
+
+  O operador marca quais simulados **entram na calibração** e quais **sobem** (só os sem resultado).
 - **Fase 1:** o SQL B2B do modo canônico troca `q.numero_questao` por `qc.numero` (join `questoes_canonicas` via `questao_canonica_id`). Isso elimina o De:Para nos simulados novos.
-- **Fase 4:** passa `--angoff`.
+- **Fase 4:** passa `--angoff` só no modo Angoff.
 - **Fase 5:** filtra os CSVs para só os `simulado_id` marcados para subir, e o checkpoint mostra a contagem do que **não** sobe. A regra do contrato de I/O "cada IES → 1 simulado" continua valendo **por simulado que sobe**. Se a mesma IES aparece num antigo e num novo, a linha agregada da IES na rodada junta os dois. Neste caso, o conceito da IES nova é recalculado só com os alunos do simulado novo (`compute_college_scores` sobre o subconjunto filtrado).
 - B2C: continua casando por `question_number` (outra org), como hoje.
 
@@ -177,3 +193,4 @@ O `unificar.py`, o corte de ≥95, a troca de organização, o formato dos CSVs 
 5. Editar o comentário no canônico e ver a propagação. Tentar mudar o gabarito com respostas existentes: precisa ser bloqueado. Anular "só nesta aplicação" e "em todas".
 6. Rodar a suíte com `node node_modules/vitest/vitest.mjs`. O baseline é de 40 falhas pré-existentes e não pode aumentar. Adicionar testes para o parser do mapa do Especial e para o remapeamento de gabarito.
 7. Rodar a skill TRI num simulado de teste vinculado: lê o Angoff e o limítrofe sai em 60.
+8. Rodar a skill num simulado `sem_angoff`: o resultado precisa ser idêntico ao do script atual para o mesmo dataset. Tentar uma rodada misturando `angoff` com `sem_angoff`: precisa ser bloqueada no CP0. Tentar marcar `angoff` numa aplicação de canônico sem Angoff: o trigger precisa recusar.
