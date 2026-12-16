@@ -389,6 +389,24 @@ export function normalizarLinhaAluno(linha: LinhaAlunoRpc): LinhaAluno {
 }
 
 /** Tabela de alunos, paginada no servidor (spec §4.8). */
+export interface AcertoSemTri {
+  simuladoId: string;
+  nome: string;
+  dataRef: string;
+  alunos: { alunoId: string; acertoPct: number | null }[];
+}
+
+/** Consulta exclusiva do XLSX: não substitui proficiência nas telas. */
+export function useAcertoSemTriExportacao(filtros: FiltrosGestor, habilitado: boolean) {
+  return useEnvelope<AcertoSemTri[]>(
+    ['gestor', 'acerto-sem-tri-exportacao', filtros.iesId, filtros.semestre],
+    'get_gestor_alunos_acerto_sem_tri',
+    { p_ies_id: filtros.iesId, p_semestre: filtros.semestre },
+    habilitado && filtros.iesId !== null,
+    false,
+  );
+}
+
 export function useAlunos(
   filtros: FiltrosGestor,
   paginacao: PaginacaoGestor,

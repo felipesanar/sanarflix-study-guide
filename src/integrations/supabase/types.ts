@@ -4684,6 +4684,10 @@ export type Database = {
         }
         Returns: Json
       }
+      get_gestor_alunos_acerto_sem_tri: {
+        Args: { p_ies_id: string; p_semestre: string }
+        Returns: Json
+      }
       get_gestor_avisos: { Args: { p_ies_id: string }; Returns: Json }
       get_gestor_contexto: { Args: Record<PropertyKey, never>; Returns: Json }
       get_gestor_cronograma: { Args: { p_ies_id: string }; Returns: Json }

@@ -17,6 +17,7 @@
  */
 
 import * as XLSX from 'xlsx';
+import type { AcertoSemTri } from '@/features/gestor/api/queries';
 import type {
   Detalhamento,
   LinhaAluno,
@@ -118,6 +119,8 @@ export interface DadosExportRecorte {
   detalhamento?: Detalhamento;
   questoes?: Questao[];
   alunos?: LinhaAluno[];
+  acertoSemTri?: AcertoSemTri[];
+  datasSimulados?: Record<string, string>;
   /** Nome de cada simulado por id (cronograma) — reserva quando a evolução não traz o nome. */
   nomesSimulados?: Record<string, string>;
   meta?: Meta;
@@ -473,7 +476,7 @@ const COLUNAS_FIXAS_ALUNOS = 6;
 export interface AbaAlunos {
   /** Matriz completa da aba: aviso LGPD, contagem, nota das colunas, cabeçalho e uma linha por aluno. */
   linhas: (string | number | null)[][];
-  colunasSimulados: { id: string; nome: string }[];
+  colunasSimulados: { id: string; nome: string; acerto?: boolean }[];
   totalAlunos: number;
 }
 
@@ -489,6 +492,11 @@ export function montarAbaAlunos(dados: DadosExportRecorte): AbaAlunos {
   const escolhidos = dados.simuladosIds ?? [];
   const nomes = new Map<string, string>(Object.entries(dados.nomesSimulados ?? {}));
   dados.visaoGeral.evolucao.forEach((ponto) => nomes.set(ponto.simuladoId, ponto.nome));
+  const datas = new Map(Object.entries(dados.datasSimulados ?? {}));
+  dados.visaoGeral.evolucao.forEach((ponto) => datas.set(ponto.simuladoId, ponto.data));
+  const acertos = new Map((dados.acertoSemTri ?? []).map((item) => [item.simuladoId, item]));
+  const comTri = new Set(alunos.flatMap((aluno) => aluno.proficiencias
+    .filter((p) => p.simuladoId !== null && p.valor !== null).map((p) => p.simuladoId)));
 
   const ids: string[] = [];
   const vistos = new Set<string>();
@@ -499,8 +507,17 @@ export function montarAbaAlunos(dados: DadosExportRecorte): AbaAlunos {
       ids.push(p.simuladoId);
     }),
   );
+  acertos.forEach((item, id) => {
+    nomes.set(id, item.nome);
+    datas.set(id, item.dataRef);
+    if (!vistos.has(id)) { vistos.add(id); ids.push(id); }
+  });
   const colunasSimulados = ids
-    .map((id, indice) => ({ id, nome: nomes.get(id) ?? `Simulado ${indice + 1}` }))
+    .map((id, indice) => {
+      const acerto = acertos.has(id) && !comTri.has(id);
+      return { id, nome: `${nomes.get(id) ?? `Simulado ${indice + 1}`}${acerto ? ' — % de acerto' : ''}`, acerto };
+    })
+    .sort((a, b) => (datas.get(a.id) || '9999').localeCompare(datas.get(b.id) || '9999'))
     .filter((coluna) => escolhidos.length === 0 || escolhidos.includes(coluna.id));
 
   const letra = (indice: number) => XLSX.utils.encode_col(indice);
@@ -512,7 +529,7 @@ export function montarAbaAlunos(dados: DadosExportRecorte): AbaAlunos {
             colunasSimulados.length === 1
               ? `Coluna ${letra(COLUNAS_FIXAS_ALUNOS)}`
               : `Colunas ${letra(COLUNAS_FIXAS_ALUNOS)} a ${letra(COLUNAS_FIXAS_ALUNOS + colunasSimulados.length - 1)}`
-          }: proficiência (0–100) de cada aluno em cada simulado. Célula vazia = aluno não fez o simulado (dado não medido, nunca zero).`,
+          }: proficiência (0–100) de cada aluno em cada simulado. Colunas “% de acerto” mostram acertos sobre respostas válidas porque a proficiência ainda não foi carregada; não entram em Grupo, Tendência, Simulados com nota ou Última proficiência. Célula vazia = sem resultado disponível (nunca zero).`,
         ];
 
   const linhas: (string | number | null)[][] = [
@@ -536,7 +553,9 @@ export function montarAbaAlunos(dados: DadosExportRecorte): AbaAlunos {
         ROTULO_TENDENCIA[aluno.tendencia],
         notas.length,
         celula(notas.length > 0 ? notas[notas.length - 1] : null),
-        ...colunasSimulados.map((coluna) => porSimulado.get(coluna.id) ?? null),
+        ...colunasSimulados.map((coluna) => coluna.acerto
+          ? celula(acertos.get(coluna.id)?.alunos.find((item) => item.alunoId === aluno.id)?.acertoPct ?? null)
+          : porSimulado.get(coluna.id) ?? null),
       ];
     }),
   ];
@@ -687,6 +706,7 @@ export function exportarRecorteXlsx(dados: DadosExportRecorte, blocos: BlocoExpo
       4,
       '0.0',
     );
+    aplicarFormato(aba, colunasSimulados.flatMap((coluna, i) => coluna.acerto ? [COLUNAS_FIXAS_ALUNOS + i] : []), totalAlunos, 4, '0.0"%"');
     XLSX.utils.book_append_sheet(livro, aba, 'Alunos');
   }
 
