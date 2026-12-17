@@ -5,7 +5,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 
 import { EstadoErro } from '@/features/gestor/components/EstadoErro';
 import { Icon } from '@/features/gestor/components/Icon';
-import { useAlunos } from '@/features/gestor/api/queries';
+import { useAlunosExportacao } from '@/features/gestor/api/queries';
 import { useDevolverFocoAoFechar } from '@/features/gestor/hooks/useDevolverFocoAoFechar';
 import { useGestorPortalContainer } from '@/features/gestor/shell/GestorShell';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -286,9 +286,11 @@ export function DrawerMovimento({ movimento, escopo, iesId, semestre, simulados,
   useDevolverFocoAoFechar(movimento !== null);
 
   /** Lista completa de alunos do recorte — a coorte é uma seleção sobre ela. */
-  const consultaAlunos = useAlunos(
+  /* O servidor entrega no máximo 100 alunos por página: a lista vem de todas
+     as páginas, senão a coorte e a base do indicador ficam truncadas. */
+  const consultaAlunos = useAlunosExportacao(
     { iesId, semestre: (semestre ?? 'geral') as FiltroSemestre, simulados },
-    { page: 1, pageSize: 500, sort: 'nome', order: 'asc', q: '' },
+    movimento !== null,
   );
 
   const pedido =

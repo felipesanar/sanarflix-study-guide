@@ -18,7 +18,7 @@ import {
   useCronograma,
   useDetalhamento,
   useGestorContexto,
-  useQuestoes,
+  useQuestoesExportacao,
   useVisaoGeral,
 } from '@/features/gestor/api/queries';
 import { SeletorSimulados, motivoIndisponivel } from '@/features/gestor/components/SeletorSimulados';
@@ -130,10 +130,7 @@ export function DialogExportarDados({ aberto, onAbertoChange, iesId }: DialogExp
   const { data: detalhamento, isLoading: carregandoDetalhamento } = detalhamentoQuery;
 
   const querQuestoes = aberto && selecionados.has('questoes') && disponiveis.has('questoes');
-  const questoesQuery = useQuestoes(
-    { ...filtros, iesId: querQuestoes ? filtros.iesId : null },
-    { page: 1, pageSize: 300 },
-  );
+  const questoesQuery = useQuestoesExportacao(filtros, querQuestoes);
   const { data: questoes, isLoading: carregandoQuestoes } = questoesQuery;
 
   const querAlunos = aberto && selecionados.has('alunos');

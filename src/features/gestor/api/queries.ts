@@ -816,10 +816,96 @@ export function useQuestoes(
       p_page: paginacao.page,
       p_page_size: paginacao.pageSize,
       p_sort: sortQuestoesParaRpc(paginacao.sort, true),
-      p_area: paginacao.area,
+      // `p_area` não tem DEFAULT na RPC: omitido (undefined some no JSON), o
+      // PostgREST não acha a função (PGRST202). Sem filtro = `null` explícito.
+      p_area: paginacao.area ?? null,
     },
     filtros.iesId !== null && simuladoId !== null,
   );
+}
+
+/** Teto de página de `get_gestor_questoes` e `get_gestor_alunos` (clamp no SQL). */
+const TAMANHO_PAGINA_EXPORTACAO = 100;
+
+/**
+ * Busca TODAS as questões do simulado para exportação. A RPC limita cada
+ * página a 100 questões e há prova com mais que isso; o resultado só é
+ * devolvido quando a soma das páginas confere com o total do servidor.
+ */
+export async function buscarQuestoesExportacao(
+  iesId: string,
+  semestre: FiltrosGestor['semestre'],
+  simuladoId: string,
+): Promise<Envelope<Paginado<Questao>>> {
+  const argsBase = {
+    p_ies_id: iesId,
+    p_semestre: semestre,
+    p_simulado_id: simuladoId,
+    p_page_size: TAMANHO_PAGINA_EXPORTACAO,
+    p_sort: 'numero',
+    p_area: null,
+  };
+  const primeira = await chamarRpcGestor<Paginado<Questao>>('get_gestor_questoes', {
+    ...argsBase,
+    p_page: 1,
+  });
+  const totalPaginas = Math.max(1, primeira.data.totalPages);
+  const restantes = totalPaginas > 1
+    ? await Promise.all(
+        Array.from({ length: totalPaginas - 1 }, (_, indice) =>
+          chamarRpcGestor<Paginado<Questao>>('get_gestor_questoes', {
+            ...argsBase,
+            p_page: indice + 2,
+          }),
+        ),
+      )
+    : [];
+  const questoes = [primeira, ...restantes].flatMap((pagina) => pagina.data.data);
+
+  if (questoes.length !== primeira.data.total) {
+    throw new Error(
+      `get_gestor_questoes: exportação incompleta (${questoes.length} de ${primeira.data.total})`,
+    );
+  }
+
+  return {
+    data: {
+      data: questoes,
+      page: 1,
+      pageSize: questoes.length,
+      total: primeira.data.total,
+      totalPages: 1,
+    },
+    meta: primeira.meta,
+  };
+}
+
+/** Questões completas de UM simulado para o bloco "Questão por questão" da exportação. */
+export function useQuestoesExportacao(
+  filtros: FiltrosGestor,
+  habilitado: boolean,
+): ResultadoGestor<Paginado<Questao>> {
+  const { user } = useAuth();
+  const simuladoId = filtros.simulados.length === 1 ? filtros.simulados[0] : null;
+  const iesId = filtros.iesId;
+  const query = useQuery({
+    queryKey: ['gestor', user?.id, 'questoes-exportacao', iesId, filtros.semestre, simuladoId],
+    enabled: habilitado && iesId !== null && simuladoId !== null,
+    staleTime: GESTOR_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+    queryFn: () => buscarQuestoesExportacao(iesId as string, filtros.semestre, simuladoId as string),
+  });
+
+  return {
+    data: query.data?.data,
+    meta: query.data?.meta,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    isPlaceholderData: query.isPlaceholderData,
+    isFetching: query.isFetching,
+    refetch: () => void query.refetch(),
+  };
 }
 
 /**
