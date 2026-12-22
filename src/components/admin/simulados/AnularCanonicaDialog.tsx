@@ -76,7 +76,10 @@ export default function AnularCanonicaDialog({ questao, aplicacoes, onOpenChange
           'Este canônico ainda não tem aplicação: não há onde anular.'
         ) : (
           <div className="space-y-2">
-            <p>Respostas erradas passam a contar como certas. Não dá para desfazer.</p>
+            <p>
+              A questão sai da nota nas telas do aluno, e as respostas erradas já dadas ficam registradas como certas. Não dá
+              para desfazer.
+            </p>
             <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2">
               {aplicacoes.map((a) => {
                 const ja = anuladaEm.has(a.simulado_id);
