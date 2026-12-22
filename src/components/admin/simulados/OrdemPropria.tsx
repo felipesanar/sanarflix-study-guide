@@ -148,7 +148,7 @@ export default function OrdemPropria({ canonicoId, onMapa }: OrdemPropriaProps) 
                   <td className="px-3 py-1.5">
                     <select
                       aria-label={`Questão do canônico para a ${p.numeroAplicacao}`}
-                      className="rounded-md border bg-background px-2 py-1"
+                      className="w-52 rounded-md border bg-background px-2 py-1"
                       value={p.numeroCanonico ?? ''}
                       onChange={(e) =>
                         setEscolhas((atual) => ({

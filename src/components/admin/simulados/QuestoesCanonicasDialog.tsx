@@ -129,7 +129,8 @@ export default function QuestoesCanonicasDialog({ canonico, onOpenChange }: Ques
                                 const certa = q.correta === letra.toUpperCase();
                                 return (
                                   <p key={letra} className={cn(certa && 'font-semibold text-emerald-600 dark:text-emerald-400')}>
-                                    {letra.toUpperCase()}) {valor}
+                                    {/* A planilha costuma trazer a letra no próprio texto. */}
+                                    {new RegExp(`^\\s*${letra}\\s*\\)`, 'i').test(valor) ? valor : `${letra.toUpperCase()}) ${valor}`}
                                   </p>
                                 );
                               })}
