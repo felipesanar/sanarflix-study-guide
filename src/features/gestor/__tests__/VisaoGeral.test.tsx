@@ -17,6 +17,8 @@ import { metaFake, visaoGeralFake } from './fixtures/visaoGeral';
 
 vi.mock('@/features/gestor/api/queries', () => ({
   useVisaoGeral: vi.fn(),
+  // `DrawerMovimento` busca a lista completa (todas as páginas) por este hook.
+  useAlunosExportacao: vi.fn(() => ({ data: undefined, meta: null, isLoading: false, isError: false, refetch: () => {} })),
   useAlunos: vi.fn(),
   useDiagnostico: vi.fn(),
   useDiagnosticoTemas: vi.fn(),

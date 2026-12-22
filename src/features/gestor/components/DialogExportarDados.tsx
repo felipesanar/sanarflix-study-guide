@@ -14,10 +14,11 @@ import { EstadoErro } from '@/features/gestor/components/EstadoErro';
 import { useToast } from '@/hooks/use-toast';
 import {
   useAlunosExportacao,
+  useAcertoSemTriExportacao,
   useCronograma,
   useDetalhamento,
   useGestorContexto,
-  useQuestoes,
+  useQuestoesExportacao,
   useVisaoGeral,
 } from '@/features/gestor/api/queries';
 import { SeletorSimulados, motivoIndisponivel } from '@/features/gestor/components/SeletorSimulados';
@@ -129,34 +130,29 @@ export function DialogExportarDados({ aberto, onAbertoChange, iesId }: DialogExp
   const { data: detalhamento, isLoading: carregandoDetalhamento } = detalhamentoQuery;
 
   const querQuestoes = aberto && selecionados.has('questoes') && disponiveis.has('questoes');
-  const questoesQuery = useQuestoes(
-    { ...filtros, iesId: querQuestoes ? filtros.iesId : null },
-    { page: 1, pageSize: 300 },
-  );
+  const questoesQuery = useQuestoesExportacao(filtros, querQuestoes);
   const { data: questoes, isLoading: carregandoQuestoes } = questoesQuery;
 
   const querAlunos = aberto && selecionados.has('alunos');
   const alunosQuery = useAlunosExportacao(filtros, querAlunos);
   const { data: alunos, isLoading: carregandoAlunos } = alunosQuery;
+  const acertoQuery = useAcertoSemTriExportacao(filtros, querAlunos);
 
   const carregandoExtras =
     (querDetalhamento && carregandoDetalhamento) ||
     (querQuestoes && carregandoQuestoes) ||
-    (querAlunos && carregandoAlunos);
+    (querAlunos && (carregandoAlunos || acertoQuery.isLoading));
   const erroExtras =
     (querDetalhamento && detalhamentoQuery.isError) ||
     (querQuestoes && questoesQuery.isError) ||
-    (querAlunos && alunosQuery.isError);
+    (querAlunos && (alunosQuery.isError || acertoQuery.isError));
 
   const iesNome =
     contexto?.iesDisponiveis.find((ies) => ies.id === iesId)?.nome ?? contexto?.iesAtual.nome ?? '';
   const semestreRotulo = rotuloRecorteSemestre(semestre);
   const simuladosRotulos = React.useMemo(
-    () =>
-      (visaoGeral?.evolucao ?? [])
-        .filter((ponto) => simuladosValidos.includes(ponto.simuladoId))
-        .map((ponto) => ponto.nome),
-    [visaoGeral, simuladosValidos],
+    () => itensCronograma.filter((item) => simuladosValidos.includes(item.id)).map((item) => item.nome),
+    [itensCronograma, simuladosValidos],
   );
 
 
@@ -187,6 +183,9 @@ export function DialogExportarDados({ aberto, onAbertoChange, iesId }: DialogExp
           detalhamento,
           questoes: questoes?.data,
           alunos: alunos?.data,
+          acertoSemTri: acertoQuery.data,
+          datasSimulados: Object.fromEntries(itensCronograma.map((item) => [item.id, item.data ?? ''])),
+          nomesSimulados: Object.fromEntries(itensCronograma.map((item) => [item.id, item.nome])),
           meta,
         },
         escolhidos.map((b) => b.id),
@@ -361,7 +360,7 @@ export function DialogExportarDados({ aberto, onAbertoChange, iesId }: DialogExp
                 {erroExtras && (
                   <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
                     Não foi possível carregar todo o conteúdo selecionado. Tente novamente antes de gerar o arquivo.
-                    <Button variant="outline" size="sm" className="mt-2 h-8" onClick={() => { detalhamentoQuery.refetch(); questoesQuery.refetch(); alunosQuery.refetch(); }}>Tentar novamente</Button>
+                    <Button variant="outline" size="sm" className="mt-2 h-8" onClick={() => { detalhamentoQuery.refetch(); questoesQuery.refetch(); alunosQuery.refetch(); acertoQuery.refetch(); }}>Tentar novamente</Button>
                   </div>
                 )}
 

@@ -27,6 +27,7 @@ import { chamarRpcGestor, useEnvelope, type ResultadoGestor } from '@/features/g
 import type {
   AlunoEngajamento,
   AlunosEngajamento,
+  BaseAtivaEngajamento,
   CategoriaLista,
   ChaveConteudo,
   ConteudoAlunosEngajamento,
@@ -261,6 +262,26 @@ export async function buscarExportAlunos(
     p_sem_atividade_14d: sem14,
   });
   return data.alunos;
+}
+
+/**
+ * Lista nominal da base ativa em `data` (nome, e-mail, semestre e perfil): a mesma população do card "Base ativa",
+ * para o gestor conferir quem está sendo contado. `data` é o último dia do período (base do período) ou hoje (base
+ * atual); o semestre filtrado da tela recorta a lista, como recorta o card. Função assíncrona, não hook: roda no
+ * clique. O chamador só a usa quando `contexto.podeExportar` (devolve e-mail).
+ */
+export async function buscarBaseAtiva(
+  f: Pick<FiltrosRecorteEngajamento, 'iesId' | 'semestre'>,
+  data: string,
+): Promise<BaseAtivaEngajamento> {
+  const rpc = 'get_gestor_engajamento_base_ativa';
+  if (f.iesId === null) throw new Error(`${rpc}: IES não resolvida`);
+  const { data: base } = await chamarRpcGestor<BaseAtivaEngajamento>(rpc, {
+    p_ies_id: f.iesId,
+    p_data: data,
+    p_semestre: f.semestre,
+  });
+  return base;
 }
 
 /**

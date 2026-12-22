@@ -90,6 +90,8 @@ vi.mock('@/features/gestor/api/queries', () => ({
   useVisaoGeral: vi.fn(),
   useDiagnostico: vi.fn(),
   useDiagnosticoTemas: vi.fn(),
+  // `DrawerMovimento` busca a lista completa (todas as páginas) por este hook.
+  useAlunosExportacao: vi.fn(() => ({ data: undefined, meta: null, isLoading: false, isError: false, refetch: () => {} })),
   useAlunos: vi.fn(),
   useAluno: vi.fn(),
   useAlunoContato: vi.fn(() => ({ data: undefined, meta: null, isLoading: false, isError: false, refetch: () => {} })),

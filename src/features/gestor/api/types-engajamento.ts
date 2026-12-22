@@ -53,7 +53,14 @@ export interface PeriodoAnterior {
 }
 
 export interface KpisVisaoGeral {
+  /** Base de HOJE (acesso vigente agora): é a população do resto da tela (D17), inclusive o "X de Y" de engajados. */
   baseAtiva: number;
+  /**
+   * Base no ÚLTIMO DIA do período (`periodo.dataBase`): o que o card "Base ativa" mostra. Com período terminando
+   * hoje é igual a `baseAtiva`. `null` com aluno filtrado; ausente em respostas de antes da migration
+   * 20261214133510 (o card cai em `baseAtiva`).
+   */
+  baseAtivaFim?: number | null;
   engajados: number;
   engajadosPct: number | null;
   /** `null` quando o período anterior começa antes de 2026-01-01 (D10). */
@@ -191,6 +198,8 @@ export interface VisaoGeralEngajamento {
     fim: string;
     dias: number;
     hoje: string;
+    /** Data (ISO) a que se refere `kpis.baseAtivaFim`: o último dia do período. */
+    dataBase?: string;
     mesReferenciaHabito: string;
     anterior: PeriodoAnterior;
   };
@@ -468,6 +477,33 @@ export interface LinhaExportAluno {
 
 export interface ExportAlunosEngajamento {
   alunos: LinhaExportAluno[];
+}
+
+// ---------------------------------------------------------------------------
+// get_gestor_engajamento_base_ativa (lista nominal da base ativa numa data)
+// ---------------------------------------------------------------------------
+
+export interface LinhaBaseAtiva {
+  nome: string;
+  /** Só as exportações devolvem e-mail (ver `LinhaExportAluno`). */
+  email: string;
+  /** O semestre DA DATA: o da foto diária quando existe, senão o atual. */
+  semestre: number;
+  /** Perfil de aluno da fonte. A base só conta "aluno", então sai sempre "Aluno". */
+  perfil: string;
+  /**
+   * Situação do aluno na plataforma HOJE (`users.status`, sem histórico): "Ativo", "Inativo", "Anonimizado" ou
+   * "Sem conta na plataforma" (nunca criou conta). Separa quem foi removido da IES de quem segue ativo.
+   */
+  situacao: string;
+}
+
+export interface BaseAtivaEngajamento {
+  /** `'AAAA-MM-DD'`: a data a que a lista se refere (último dia do período, ou hoje). */
+  dataBase: string;
+  /** O número do card "Base ativa" para a mesma data e o mesmo semestre. */
+  total: number;
+  alunos: LinhaBaseAtiva[];
 }
 
 // ---------------------------------------------------------------------------

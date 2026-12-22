@@ -38,6 +38,8 @@ vi.mock('@/features/gestor/api/queries', () => ({
   useGestorContexto: vi.fn(),
   // `DrawerMovimento` (leitura estratégica) chama `useAlunos` incondicionalmente
   // para montar a coorte, mesmo com o drawer fechado (regra dos hooks).
+  // `DrawerMovimento` busca a lista completa (todas as páginas) por este hook.
+  useAlunosExportacao: vi.fn(() => ({ data: undefined, meta: null, isLoading: false, isError: false, refetch: () => {} })),
   useAlunos: vi.fn(() => ({
     data: undefined,
     meta: null,

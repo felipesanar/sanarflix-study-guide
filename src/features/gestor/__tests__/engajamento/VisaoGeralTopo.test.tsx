@@ -83,6 +83,75 @@ describe('KpisEngajamento — sem aluno (§12.2)', () => {
     expect(nota('kpi-acerto')).toBe('sem comparativo para este período');
   });
 
+  describe('card "Base ativa": a foto do último dia do período', () => {
+    it('período terminando hoje: valor da foto e rodapé "alunos com acesso vigente"', () => {
+      const d = visaoGeralParacatu();
+      d.kpis.baseAtivaFim = 521;
+      envolver(<KpisEngajamento dados={d} meta={META_ENGAJAMENTO} periodo="6m" />);
+      expect(d.periodo.fim).toBe(d.periodo.hoje);
+      expect(valor('kpi-base-ativa')).toBe('521');
+      expect(nota('kpi-base-ativa')).toBe('alunos com acesso vigente');
+    });
+
+    it('período no passado: mostra baseAtivaFim e a data da foto no rodapé', () => {
+      const d = visaoGeralParacatu();
+      d.periodo.fim = '2026-09-30';
+      d.periodo.dataBase = '2026-09-30';
+      d.kpis.baseAtivaFim = 498;
+      envolver(<KpisEngajamento dados={d} meta={META_ENGAJAMENTO} periodo="custom" />);
+      expect(valor('kpi-base-ativa')).toBe('498');
+      expect(nota('kpi-base-ativa')).toBe('alunos com acesso em 30/09/2026');
+    });
+
+    it('o "X de Y" de Alunos engajados segue com a base de hoje, mesmo com o card em outra data (D17)', () => {
+      const d = visaoGeralParacatu();
+      d.periodo.fim = '2026-09-30';
+      d.periodo.dataBase = '2026-09-30';
+      d.kpis.baseAtivaFim = 498;
+      envolver(<KpisEngajamento dados={d} meta={META_ENGAJAMENTO} periodo="custom" />);
+      expect(valor('kpi-engajados')).toBe('63%');
+      expect(sufixo('kpi-engajados')).toBe('330 de 521');
+    });
+
+    it('com semestre filtrado e período no passado: o card traz a foto do semestre nessa data', () => {
+      const d = visaoGeralSemestre8();
+      d.periodo.fim = '2026-09-30';
+      d.periodo.dataBase = '2026-09-30';
+      d.kpis.baseAtivaFim = 77;
+      envolver(<KpisEngajamento dados={d} meta={META_ENGAJAMENTO} periodo="custom" />);
+      expect(valor('kpi-base-ativa')).toBe('77');
+      expect(nota('kpi-base-ativa')).toBe('alunos com acesso em 30/09/2026');
+      expect(sufixo('kpi-engajados')).toBe('52 de 80');
+    });
+
+    it('resposta sem baseAtivaFim (RPC de antes): cai na base de hoje e não afirma data nenhuma', () => {
+      const d = visaoGeralParacatu();
+      d.periodo.fim = '2026-09-30';
+      delete d.periodo.dataBase;
+      delete d.kpis.baseAtivaFim;
+      envolver(<KpisEngajamento dados={d} meta={META_ENGAJAMENTO} periodo="custom" />);
+      expect(valor('kpi-base-ativa')).toBe('521');
+      expect(nota('kpi-base-ativa')).toBe('alunos com acesso vigente');
+    });
+
+    it('baseAtivaFim = 0 é dado, não ausência: o card mostra 0 (e não cai na base de hoje)', () => {
+      const d = visaoGeralParacatu();
+      d.periodo.fim = '2026-09-30';
+      d.periodo.dataBase = '2026-09-30';
+      d.kpis.baseAtivaFim = 0;
+      envolver(<KpisEngajamento dados={d} meta={META_ENGAJAMENTO} periodo="custom" />);
+      expect(valor('kpi-base-ativa')).toBe('0');
+      expect(nota('kpi-base-ativa')).toBe('alunos com acesso em 30/09/2026');
+    });
+
+    it('o tooltip explica que é a foto do último dia e que os outros indicadores usam a base de hoje', () => {
+      envolver(<KpisEngajamento dados={visaoGeralParacatu()} meta={META_ENGAJAMENTO} periodo="6m" />);
+      const texto = within(kpi('kpi-base-ativa')).getByTestId('rastreabilidade-texto');
+      expect(texto).toHaveTextContent(/no último dia do período escolhido/);
+      expect(texto).toHaveTextContent(/usam a base de hoje/);
+    });
+  });
+
   it('comparável: "▲ X p.p. vs. 6 meses anteriores" (engajamento e acerto)', () => {
     const d = visaoGeralParacatu();
     d.periodo.anterior = { inicio: '2026-01-01', fim: '2026-04-30', comparavelQuestoes: true, comparavelConteudos: true };

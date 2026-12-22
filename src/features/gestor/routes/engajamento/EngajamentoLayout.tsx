@@ -60,13 +60,18 @@ export default function EngajamentoLayout() {
         titulo="Engajamento no SanarFlix"
         apoio={apoio}
         acoes={
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="flex flex-wrap items-end justify-end gap-2.5">
             <FiltroPeriodo filtros={filtros} />
             <FiltroSemestreEngajamento
               filtros={filtros}
               semestresDisponiveis={dados?.semestres.filter((s) => s.base > 0).map((s) => s.semestre)}
             />
-            <BotaoExportarAba filtros={filtros} iesNome={dados?.ies.nome} alunoNome={alunoDoRecorte?.nome ?? null} />
+            <BotaoExportarAba
+              filtros={filtros}
+              iesNome={dados?.ies.nome}
+              alunoNome={alunoDoRecorte?.nome ?? null}
+              hoje={dados?.periodo.hoje}
+            />
           </div>
         }
       >

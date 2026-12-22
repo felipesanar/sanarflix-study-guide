@@ -200,7 +200,11 @@ function CorpoSeletorSimulados({
       <label
         key={item.id}
         className={cn(
-          'group flex items-center gap-3 transition-colors',
+          // `relative`: o checkbox real é `sr-only` (absoluto). Sem um ancestral
+          // posicionado DENTRO da área rolável, ele fica preso ao painel, fora da
+          // rolagem — e ao receber foco o navegador rola o painel (`overflow-hidden`)
+          // até ele, deixando a lista em branco.
+          'group relative flex items-center gap-3 transition-colors',
           motivo === null ? 'gp-hover-surface cursor-pointer' : 'cursor-not-allowed',
         )}
         style={{
@@ -466,7 +470,7 @@ function CorpoSeletorSimulados({
           )}
 
 
-          <div className="max-h-[52vh] overflow-y-auto">
+          <div className="relative max-h-[52vh] overflow-y-auto">
             {disponiveis.length > 0 && (
               <>
                 <p
