@@ -3,7 +3,7 @@
 -- SÓ EM BANCO VAZIO E DESCARTÁVEL (PGlite ou Postgres local). NUNCA em produção:
 -- o arquivo cria um esquema mínimo que imita as tabelas atuais.
 --
--- Ordem: bloco ESQUEMA, depois a migration 20261222150000, depois o bloco TESTES.
+-- Ordem: bloco ESQUEMA, depois a migration 20261222171911, depois o bloco TESTES.
 
 -- >>> ESQUEMA
 do $$ begin

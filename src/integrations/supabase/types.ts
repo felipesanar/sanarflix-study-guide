@@ -3099,6 +3099,84 @@ export type Database = {
         }
         Relationships: []
       }
+      questoes_canonicas: {
+        Row: {
+          alternativa_a: string
+          alternativa_b: string
+          alternativa_c: string
+          alternativa_d: string
+          alternativa_e: string | null
+          canonico_id: string
+          comentario: string | null
+          competencia: string | null
+          correta: string
+          created_at: string
+          enunciado: string
+          especialidade: string | null
+          grande_area: string | null
+          id: string
+          imagem: string | null
+          imagem_2: string | null
+          imagem_comentario: string | null
+          numero: number
+          tema: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alternativa_a: string
+          alternativa_b: string
+          alternativa_c: string
+          alternativa_d: string
+          alternativa_e?: string | null
+          canonico_id: string
+          comentario?: string | null
+          competencia?: string | null
+          correta: string
+          created_at?: string
+          enunciado: string
+          especialidade?: string | null
+          grande_area?: string | null
+          id?: string
+          imagem?: string | null
+          imagem_2?: string | null
+          imagem_comentario?: string | null
+          numero: number
+          tema?: string | null
+          updated_at?: string
+        }
+        Update: {
+          alternativa_a?: string
+          alternativa_b?: string
+          alternativa_c?: string
+          alternativa_d?: string
+          alternativa_e?: string | null
+          canonico_id?: string
+          comentario?: string | null
+          competencia?: string | null
+          correta?: string
+          created_at?: string
+          enunciado?: string
+          especialidade?: string | null
+          grande_area?: string | null
+          id?: string
+          imagem?: string | null
+          imagem_2?: string | null
+          imagem_comentario?: string | null
+          numero?: number
+          tema?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "questoes_canonicas_canonico_id_fkey"
+            columns: ["canonico_id"]
+            isOneToOne: false
+            referencedRelation: "simulados_canonicos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       questoes_simulado: {
         Row: {
           alternativa_a: string
@@ -3122,6 +3200,7 @@ export type Database = {
           numero_questao: number | null
           observacao: string | null
           ordem: number
+          questao_canonica_id: string | null
           simulado_id: string
           tema: string | null
           updated_at: string | null
@@ -3149,6 +3228,7 @@ export type Database = {
           numero_questao?: number | null
           observacao?: string | null
           ordem: number
+          questao_canonica_id?: string | null
           simulado_id: string
           tema?: string | null
           updated_at?: string | null
@@ -3175,11 +3255,19 @@ export type Database = {
           numero_questao?: number | null
           observacao?: string | null
           ordem?: number
+          questao_canonica_id?: string | null
           simulado_id?: string
           tema?: string | null
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "questoes_simulado_questao_canonica_id_fkey"
+            columns: ["questao_canonica_id"]
+            isOneToOne: false
+            referencedRelation: "questoes_canonicas"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "questoes_simulado_simulado_id_fkey"
             columns: ["simulado_id"]
@@ -3528,6 +3616,7 @@ export type Database = {
       }
       simulados_admin: {
         Row: {
+          canonico_id: string | null
           created_at: string | null
           created_by: string | null
           data_agendada_original: string | null
@@ -3541,7 +3630,9 @@ export type Database = {
           ies_ids: string[]
           liberacao_desempenho: string
           modalidade: string | null
+          modo_tri: string
           nome: string
+          ordem_personalizada: boolean
           prova_oficial: boolean
           prova_oficial_liberada_aluno: boolean
           simulado_pai_id: string | null
@@ -3551,6 +3642,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          canonico_id?: string | null
           created_at?: string | null
           created_by?: string | null
           data_agendada_original?: string | null
@@ -3564,7 +3656,9 @@ export type Database = {
           ies_ids?: string[]
           liberacao_desempenho?: string
           modalidade?: string | null
+          modo_tri?: string
           nome: string
+          ordem_personalizada?: boolean
           prova_oficial?: boolean
           prova_oficial_liberada_aluno?: boolean
           simulado_pai_id?: string | null
@@ -3573,6 +3667,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          canonico_id?: string | null
           created_at?: string | null
           created_by?: string | null
           data_agendada_original?: string | null
@@ -3586,7 +3681,9 @@ export type Database = {
           ies_ids?: string[]
           liberacao_desempenho?: string
           modalidade?: string | null
+          modo_tri?: string
           nome?: string
+          ordem_personalizada?: boolean
           prova_oficial?: boolean
           prova_oficial_liberada_aluno?: boolean
           simulado_pai_id?: string | null
@@ -3596,6 +3693,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "simulados_admin_canonico_id_fkey"
+            columns: ["canonico_id"]
+            isOneToOne: false
+            referencedRelation: "simulados_canonicos"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "simulados_admin_simulado_pai_id_fkey"
             columns: ["simulado_pai_id"]
             isOneToOne: false
@@ -3603,6 +3707,46 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      simulados_canonicos: {
+        Row: {
+          angoff_questoes: number | null
+          ano: number
+          codigo: string
+          created_at: string
+          created_by: string | null
+          descricao: string | null
+          id: string
+          nome_interno: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          angoff_questoes?: number | null
+          ano: number
+          codigo: string
+          created_at?: string
+          created_by?: string | null
+          descricao?: string | null
+          id?: string
+          nome_interno: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          angoff_questoes?: number | null
+          ano?: number
+          codigo?: string
+          created_at?: string
+          created_by?: string | null
+          descricao?: string | null
+          id?: string
+          nome_interno?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       simulados_finalizados: {
         Row: {
@@ -4260,7 +4404,83 @@ export type Database = {
         Args: { p_motivo?: string; p_questao_id: string }
         Returns: Json
       }
+      admin_anular_questao_canonica: {
+        Args: {
+          p_motivo?: string
+          p_questao_canonica_id: string
+          p_simulado_ids?: string[]
+        }
+        Returns: Json
+      }
+      admin_atualizar_canonico: {
+        Args: {
+          p_angoff_questoes: number
+          p_ano: number
+          p_canonico_id: string
+          p_codigo: string
+          p_descricao: string
+          p_nome_interno: string
+        }
+        Returns: undefined
+      }
+      admin_atualizar_questao_canonica: {
+        Args: { p_campos: Json; p_questao_canonica_id: string }
+        Returns: undefined
+      }
+      admin_canonico_aplicacoes: {
+        Args: { p_canonico_id: string }
+        Returns: {
+          anuladas: number
+          data_realizacao: string
+          ies_ids: string[]
+          modo_tri: string
+          nome: string
+          ordem_personalizada: boolean
+          questoes: number
+          respondentes: number
+          simulado_id: string
+          simulado_pai_id: string
+          status: string
+          tem_resultado_tri: boolean
+        }[]
+      }
       admin_command_center: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_criar_canonico: {
+        Args: {
+          p_angoff_questoes?: number
+          p_ano: number
+          p_codigo: string
+          p_descricao?: string
+          p_nome_interno: string
+          p_questoes: Json
+        }
+        Returns: string
+      }
+      admin_criar_simulado_vinculado: {
+        Args: {
+          p_canonico_id?: string
+          p_data_encerramento?: string
+          p_data_liberacao?: string
+          p_data_liberacao_desempenho?: string
+          p_data_realizacao?: string
+          p_descricao?: string
+          p_duracao_minutos: number
+          p_ies_ids: string[]
+          p_liberacao_desempenho?: string
+          p_mapa?: Json
+          p_modalidade?: string
+          p_modo_tri?: string
+          p_nome: string
+          p_simulado_pai_id?: string
+          p_status: string
+          p_type?: string
+        }
+        Returns: string
+      }
+      admin_definir_status_canonico: {
+        Args: { p_canonico_id: string; p_status: string }
+        Returns: undefined
+      }
       admin_delete_ies_contrato: {
         Args: { p_contrato_id: string }
         Returns: Json
@@ -4274,6 +4494,10 @@ export type Database = {
         Returns: Json
       }
       admin_encerrar_vinculo: { Args: { p_vinculo_id: string }; Returns: Json }
+      admin_excluir_canonico: {
+        Args: { p_canonico_id: string }
+        Returns: undefined
+      }
       admin_get_audit_log: {
         Args: {
           p_action?: string
