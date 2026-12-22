@@ -4,7 +4,7 @@
  * (fetch, cálculo de status, export XLSX) reapresentada no vocabulário do
  * console admin (`@/experiences/admin/ui`).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { isSameDay } from 'date-fns';
@@ -233,15 +233,20 @@ export default function ProvasTab() {
   // Abre a criação automaticamente quando a URL tem ?new=1 (deep-link do
   // Command Center / sidebar). O parâmetro é limpo ao fechar o diálogo.
   // Depende de `searchParams` (em vez de rodar só no mount) para reagir a
-  // navegações subsequentes para a mesma rota com ?new=1 — a guarda
-  // `!configOpen` evita reabrir em loop enquanto o diálogo já está aberto.
+  // navegações subsequentes para a mesma rota com ?new=1. Abre uma vez por
+  // parâmetro: ao salvar, o diálogo fecha antes de a URL ser limpa, e olhar só
+  // o estado de aberto o reabria.
+  const novoAtendido = useRef(false);
   useEffect(() => {
-    if (searchParams.get('new') === '1' && !configOpen) {
+    if (searchParams.get('new') !== '1') {
+      novoAtendido.current = false;
+    } else if (!novoAtendido.current) {
+      novoAtendido.current = true;
       setConfigMode('create');
       setEditingSimulado(null);
       setConfigOpen(true);
     }
-  }, [searchParams, configOpen]);
+  }, [searchParams]);
 
   // Deep-link ?questoes=<simuladoId> (usado pelo bloco de monitoramento
   // "Questões com maior taxa de erro" para linkar direto ao diálogo de questões
