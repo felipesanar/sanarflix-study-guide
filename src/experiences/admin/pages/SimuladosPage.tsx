@@ -5,15 +5,17 @@ import { AdminSectionHeader, AdminLoading } from '@/experiences/admin/ui';
 import { cn } from '@/lib/utils';
 
 const ProvasTab = lazy(() => import('@/components/admin/simulados/ProvasTab'));
+const CanonicosTab = lazy(() => import('@/components/admin/simulados/CanonicosTab'));
 const LiberacoesTab = lazy(() => import('@/components/admin/simulados/LiberacoesTab'));
 const ImportarRespostasTab = lazy(() => import('@/components/admin/simulados/ImportarRespostasTab'));
 const CartoesTab = lazy(() => import('@/components/admin/simulados/CartoesTab'));
 const LeituraCartoesTab = lazy(() => import('@/components/admin/simulados/LeituraCartoesTab'));
 
-type SimTab = 'provas' | 'liberacoes' | 'importar' | 'cartoes' | 'leitura';
+type SimTab = 'provas' | 'canonicos' | 'liberacoes' | 'importar' | 'cartoes' | 'leitura';
 
 const TABS: Array<{ id: SimTab; label: string }> = [
   { id: 'provas', label: 'Provas' },
+  { id: 'canonicos', label: 'Canônicos' },
   { id: 'liberacoes', label: 'Liberações' },
   { id: 'importar', label: 'Importar respostas' },
   { id: 'cartoes', label: 'Cartões-resposta' },
@@ -30,7 +32,7 @@ const SimuladosPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const tab: SimTab =
-    tabParam === 'liberacoes' || tabParam === 'importar' || tabParam === 'cartoes' || tabParam === 'leitura'
+    tabParam === 'canonicos' || tabParam === 'liberacoes' || tabParam === 'importar' || tabParam === 'cartoes' || tabParam === 'leitura'
       ? tabParam
       : 'provas';
 
@@ -60,6 +62,7 @@ const SimuladosPage: React.FC = () => {
       </div>
       <Suspense fallback={<AdminLoading rows={6} />}>
         {tab === 'provas' && <ProvasTab />}
+        {tab === 'canonicos' && <CanonicosTab />}
         {tab === 'liberacoes' && <LiberacoesTab />}
         {tab === 'importar' && <ImportarRespostasTab />}
         {tab === 'cartoes' && <CartoesTab />}

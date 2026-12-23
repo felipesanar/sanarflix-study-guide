@@ -4,7 +4,7 @@
  * (fetch, cálculo de status, export XLSX) reapresentada no vocabulário do
  * console admin (`@/experiences/admin/ui`).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { isSameDay } from 'date-fns';
@@ -32,6 +32,8 @@ import {
   type StatusPillVariant,
 } from '@/experiences/admin/ui';
 import { encerrarSimulado } from '@/services/admin/simulados';
+import { listarCanonicos, type Canonico, type ModoTri } from '@/services/admin/canonicos';
+import { ROTULO_TRI, rotuloOrigem } from '@/features/simulados-canonicos/rotulos';
 import SimuladoConfigDialog from './SimuladoConfigDialog';
 import QuestoesDialog from './QuestoesDialog';
 
@@ -73,6 +75,10 @@ export interface Simulado {
    * `modalidade === 'online'` este campo normalmente fica vazio.
    */
   data_realizacao: string | null;
+  /** Nulo em simulado avulso ou legado. */
+  canonico_id?: string | null;
+  modo_tri?: ModoTri;
+  ordem_personalizada?: boolean;
 }
 
 export interface IES {
@@ -179,6 +185,9 @@ export default function ProvasTab() {
         modalidade: (s.modalidade as Simulado['modalidade']) ?? null,
         tipo: s.type === 'simulado_enamed' || s.type === 'trilha' ? s.type : null,
         data_realizacao: s.data_realizacao,
+        canonico_id: s.canonico_id ?? null,
+        modo_tri: (s.modo_tri as ModoTri) ?? 'sem_angoff',
+        ordem_personalizada: s.ordem_personalizada ?? false,
       }));
 
       setSimulados(rows);
@@ -208,21 +217,36 @@ export default function ProvasTab() {
     [searchParams, setSearchParams],
   );
 
+  // Só para o selo "C/2026"; sem aplicação vinculada na lista, nem consulta.
+  const [canonicos, setCanonicos] = useState<Map<string, Canonico>>(new Map());
+  const temVinculada = simulados.some((s) => s.canonico_id);
+  useEffect(() => {
+    if (!temVinculada) return;
+    listarCanonicos()
+      .then((lista) => setCanonicos(new Map(lista.map((c) => [c.id, c]))))
+      .catch((err) => Logger.error('[ProvasTab] falha ao carregar canônicos:', err));
+  }, [temVinculada, simulados]);
+
   const clearNewParam = useCallback(() => clearParam('new'), [clearParam]);
   const clearQuestoesParam = useCallback(() => clearParam('questoes'), [clearParam]);
 
   // Abre a criação automaticamente quando a URL tem ?new=1 (deep-link do
   // Command Center / sidebar). O parâmetro é limpo ao fechar o diálogo.
   // Depende de `searchParams` (em vez de rodar só no mount) para reagir a
-  // navegações subsequentes para a mesma rota com ?new=1 — a guarda
-  // `!configOpen` evita reabrir em loop enquanto o diálogo já está aberto.
+  // navegações subsequentes para a mesma rota com ?new=1. Abre uma vez por
+  // parâmetro: ao salvar, o diálogo fecha antes de a URL ser limpa, e olhar só
+  // o estado de aberto o reabria.
+  const novoAtendido = useRef(false);
   useEffect(() => {
-    if (searchParams.get('new') === '1' && !configOpen) {
+    if (searchParams.get('new') !== '1') {
+      novoAtendido.current = false;
+    } else if (!novoAtendido.current) {
+      novoAtendido.current = true;
       setConfigMode('create');
       setEditingSimulado(null);
       setConfigOpen(true);
     }
-  }, [searchParams, configOpen]);
+  }, [searchParams]);
 
   // Deep-link ?questoes=<simuladoId> (usado pelo bloco de monitoramento
   // "Questões com maior taxa de erro" para linkar direto ao diálogo de questões
@@ -410,6 +434,14 @@ export default function ProvasTab() {
               <TableRow key={simulado.id}>
                 <TableCell className={adminTableCellClass}>
                   <span className="font-medium">{simulado.nome}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-1">
+                    <StatusPill variant={simulado.canonico_id ? 'blue' : 'muted'}>
+                      {rotuloOrigem(simulado, simulado.canonico_id ? canonicos.get(simulado.canonico_id) : undefined)}
+                    </StatusPill>
+                    <StatusPill variant={simulado.modo_tri === 'angoff' ? 'violet' : 'muted'}>
+                      {ROTULO_TRI[simulado.modo_tri ?? 'sem_angoff']}
+                    </StatusPill>
+                  </span>
                   {/* ID discreto e selecionável com um clique: é o `--simulado` do script de leitura dos cartões */}
                   <span
                     className="block select-all font-mono text-[11px] leading-tight text-muted-foreground/60"
@@ -499,6 +531,7 @@ export default function ProvasTab() {
         simulado={editingSimulado}
         iesList={iesList}
         onSaved={handleSaved}
+        onCanonicoSalvo={() => setSearchParams({ tab: 'canonicos' }, { replace: true })}
       />
 
       <QuestoesDialog
@@ -506,6 +539,7 @@ export default function ProvasTab() {
         onOpenChange={handleQuestoesOpenChange}
         simuladoId={questoesTarget?.id ?? null}
         simuladoNome={questoesTarget?.nome ?? ''}
+        canonicoId={questoesTarget?.canonico_id ?? null}
       />
 
       <DangerZone

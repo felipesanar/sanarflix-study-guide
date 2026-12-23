@@ -68,6 +68,25 @@ const ACTION_DESCRIBERS: Record<string, AuditDescriber> = {
     const nome = pickValue(m, 'simulado_nome', 'nome');
     return nome != null ? `editou o simulado "${nome}"` : 'editou um simulado';
   },
+  criar_canonico: (m) => {
+    const codigo = pickValue(m, 'codigo');
+    return codigo != null ? `criou o simulado canônico ${codigo}` : 'criou um simulado canônico';
+  },
+  editar_canonico: () => 'editou um simulado canônico',
+  status_canonico: (m) => {
+    const depois = pickValue(m, 'depois');
+    return depois != null ? `mudou um simulado canônico para "${depois}"` : 'mudou o status de um simulado canônico';
+  },
+  excluir_canonico: () => 'excluiu um simulado canônico',
+  editar_questao_canonica: (m) => {
+    const numero = pickValue(m, 'numero');
+    return numero != null ? `corrigiu a Questão ${numero} de um canônico` : 'corrigiu uma questão de canônico';
+  },
+  criar_simulado_vinculado: (m) => {
+    const nome = pickValue(m, 'nome');
+    return nome != null ? `criou o simulado "${nome}" a partir de um canônico` : 'criou um simulado a partir de um canônico';
+  },
+  alterar_modo_tri: () => 'alterou o modo de TRI de um simulado',
   aviso_save: () => 'salvou um aviso',
   material_create: () => 'criou um material',
   material_update: () => 'atualizou um material',
@@ -100,6 +119,13 @@ export const AUDIT_ACTION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'user_update', label: 'Atualização de usuário' },
   { value: 'criar_simulado', label: 'Criação de simulado' },
   { value: 'editar_simulado', label: 'Edição de simulado' },
+  { value: 'criar_canonico', label: 'Criação de simulado canônico' },
+  { value: 'editar_canonico', label: 'Edição de simulado canônico' },
+  { value: 'status_canonico', label: 'Status de simulado canônico' },
+  { value: 'excluir_canonico', label: 'Exclusão de simulado canônico' },
+  { value: 'editar_questao_canonica', label: 'Correção de questão canônica' },
+  { value: 'criar_simulado_vinculado', label: 'Criação de simulado vinculado' },
+  { value: 'alterar_modo_tri', label: 'Modo de TRI do simulado' },
   { value: 'aviso_save', label: 'Salvamento de aviso' },
   { value: 'material_create', label: 'Criação de material' },
   { value: 'material_update', label: 'Atualização de material' },

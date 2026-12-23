@@ -5,12 +5,18 @@
 // frontend persista nas colunas `imagem` e `imagem_comentario` da tabela
 // `questoes_simulado`.
 //
+// O corpo traz um dos dois donos:
+//   - `simulado_id`: grava em `{simulado_id}/` (aplicação sem canônico);
+//   - `canonico_id`: grava em `canonicos/{canonico_id}/`, e as URLs vão para
+//     `questoes_canonicas`. As aplicações vinculadas reutilizam a mesma URL.
+//
 // AuthN/AuthZ: dupla validação — JWT do usuário + RBAC `admin` via has_role().
 // Service role só vive aqui no servidor.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { z } from 'https://esm.sh/zod@3.23.8';
 import { isAllowedOrigin } from "../_shared/cors.ts";
+import { alvoDoCorpo, caminhoImagem, type Slot } from './caminho.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -26,19 +32,15 @@ const ImageSchema = z.object({
   mime: z.string().regex(/^image\//),
 });
 
-const BodySchema = z.object({
-  simulado_id: z.string().uuid(),
-  images: z.array(ImageSchema).min(1).max(1000),
-});
-
-const EXT_BY_MIME: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/gif': 'gif',
-  'image/bmp': 'bmp',
-  'image/webp': 'webp',
-};
+const BodySchema = z
+  .object({
+    simulado_id: z.string().uuid().optional(),
+    canonico_id: z.string().uuid().optional(),
+    images: z.array(ImageSchema).min(1).max(1000),
+  })
+  .refine((corpo) => alvoDoCorpo(corpo) !== null, {
+    message: 'Informe simulado_id ou canonico_id, um dos dois',
+  });
 
 function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64);
@@ -119,20 +121,36 @@ Deno.serve(async (req) => {
       400,
     );
   }
-  const { simulado_id, images } = parsed.data;
+  const { images } = parsed.data;
+  const alvo = alvoDoCorpo(parsed.data)!;
+
+  // Canônico inexistente deixaria arquivos órfãos no bucket.
+  if (alvo.tipo === 'canonico') {
+    const { data: canonico, error: canonicoError } = await adminClient
+      .from('simulados_canonicos')
+      .select('id')
+      .eq('id', alvo.id)
+      .maybeSingle();
+    if (canonicoError) {
+      console.error('[admin-upload-simulado-images] canonico error:', canonicoError);
+      return jsonResponse({ error: 'Failed to verify canonical exam' }, 500);
+    }
+    if (!canonico) {
+      return jsonResponse({ error: 'Canonical exam not found' }, 404);
+    }
+  }
 
   console.log(
-    `[admin-upload-simulado-images] user=${userId} simulado=${simulado_id} count=${images.length}`,
+    `[admin-upload-simulado-images] user=${userId} ${alvo.tipo}=${alvo.id} count=${images.length}`,
   );
 
   // 4. Upload em série (poucos itens normalmente; evita explosão de concorrência)
-  const urls: Array<{ ordem: number; slot: 'enunciado' | 'enunciado2' | 'comentario'; url: string }> = [];
+  const urls: Array<{ ordem: number; slot: Slot; url: string }> = [];
   const errors: Array<{ ordem: number; slot: string; message: string }> = [];
 
   for (const img of images) {
     try {
-      const ext = EXT_BY_MIME[img.mime] ?? 'png';
-      const path = `${simulado_id}/${img.ordem}_${img.slot}.${ext}`;
+      const path = caminhoImagem(alvo, img.ordem, img.slot, img.mime);
       const bytes = base64ToBytes(img.data);
 
       const { error: uploadError } = await adminClient.storage

@@ -8,6 +8,7 @@
  * mudanças em transação e grava a auditoria.
  */
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Ban, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -44,9 +45,11 @@ export interface QuestoesDialogProps {
   onOpenChange: (open: boolean) => void;
   simuladoId: string | null;
   simuladoNome: string;
+  /** Preenchido em aplicação de canônico: o conteúdo se edita lá. */
+  canonicoId?: string | null;
 }
 
-export default function QuestoesDialog({ open, onOpenChange, simuladoId, simuladoNome }: QuestoesDialogProps) {
+export default function QuestoesDialog({ open, onOpenChange, simuladoId, simuladoNome, canonicoId }: QuestoesDialogProps) {
   const [questoes, setQuestoes] = useState<QuestaoRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +132,19 @@ export default function QuestoesDialog({ open, onOpenChange, simuladoId, simulad
               {loading ? 'Carregando…' : `${questoes.length} questão(ões) cadastrada(s).`}
             </DialogDescription>
           </DialogHeader>
+
+          {canonicoId && (
+            <p className="border-b bg-muted/40 px-6 py-2 text-xs text-muted-foreground">
+              Questões do simulado canônico: o conteúdo é só leitura aqui, e anular vale só para esta aplicação.{' '}
+              <Link
+                to={{ search: `?tab=canonicos&canonico=${canonicoId}` }}
+                onClick={() => onOpenChange(false)}
+                className="font-medium text-primary underline"
+              >
+                Editar no canônico
+              </Link>
+            </p>
+          )}
 
           <div className="flex-1 overflow-y-auto px-6 py-4">
             {loading ? (
